@@ -32,13 +32,13 @@ function stopHolidaySong() {
   musicButton.textContent = '▶';
   musicButton.setAttribute('aria-pressed', 'false');
   musicButton.setAttribute('aria-label', 'Play Jingle Bells');
-  document.getElementById('music-status').textContent = 'Press play for some extremely 2005 holiday spirit.';
+  document.getElementById('music-status').textContent = 'Press play to listen.';
   musicButton.closest('.music-player').classList.remove('playing');
 }
 musicButton?.addEventListener('click', async () => {
   if (holidayAudio) { stopHolidaySong(); return; }
   const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!Audio) { document.getElementById('music-status').textContent = 'Your browser does not support the tiny computer orchestra.'; return; }
+  if (!Audio) { document.getElementById('music-status').textContent = 'Audio playback is not supported in this browser.'; return; }
   holidayAudio = new Audio();
   await holidayAudio.resume();
   const notes = [[659,.3],[659,.3],[659,.6],[659,.3],[659,.3],[659,.6],[659,.3],[784,.3],[523,.45],[587,.15],[659,.9],[698,.3],[698,.3],[698,.45],[698,.15],[698,.3],[659,.3],[659,.3],[659,.15],[659,.15],[659,.3],[587,.3],[587,.3],[659,.3],[587,.6],[784,.6]];
@@ -53,6 +53,6 @@ musicButton?.addEventListener('click', async () => {
   }
   musicButton.textContent = '■'; musicButton.setAttribute('aria-pressed', 'true'); musicButton.setAttribute('aria-label', 'Stop Jingle Bells');
   musicButton.closest('.music-player').classList.add('playing');
-  document.getElementById('music-status').textContent = 'Now playing: festive dial-up nostalgia. Click stop to mute.';
+  document.getElementById('music-status').textContent = 'Now playing: Jingle Bells. Click stop to pause.';
   holidayTimer = setTimeout(stopHolidaySong, (at - holidayAudio.currentTime) * 1000 + 150);
 });
