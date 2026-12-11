@@ -115,67 +115,30 @@ window.addEventListener('resize', sizeSnow);
 document.addEventListener('visibilitychange', updateSnow);
 sizeSnow(); updateSnow();
 
-// Browsers decide whether audible autoplay is allowed; a blocked attempt leaves a play control.
-let holidayAudio = null, holidayTimer = null, holidayScheduled = false;
-const musicButton = document.getElementById('music-toggle');
-const quickMusicButton = document.createElement('button');
-quickMusicButton.type = 'button';
-if (musicButton) seasonControls.prepend(quickMusicButton);
-function showMusicState(playing, message) {
-  musicButton.textContent = playing ? '■' : '▶';
-  musicButton.setAttribute('aria-pressed', String(playing));
-  musicButton.setAttribute('aria-label', playing ? 'Stop Jingle Bells' : 'Play Jingle Bells');
-  quickMusicButton.textContent = playing ? 'Stop music' : 'Play music';
-  quickMusicButton.setAttribute('aria-pressed', String(playing));
-  document.getElementById('music-status').textContent = message;
-  musicButton.closest('.music-player').classList.toggle('playing', playing);
-}
-function stopHolidaySong() {
-  const context = holidayAudio;
-  holidayAudio = null; holidayScheduled = false;
-  if (context) context.close().catch(() => {});
-  clearTimeout(holidayTimer);
-  showMusicState(false, 'Press play to listen.');
-}
-function scheduleHolidaySong(context) {
-  if (context !== holidayAudio || context.state !== 'running' || holidayScheduled) return;
-  holidayScheduled = true;
-  const notes = [[659,.3],[659,.3],[659,.6],[659,.3],[659,.3],[659,.6],[659,.3],[784,.3],[523,.45],[587,.15],[659,.9],[698,.3],[698,.3],[698,.45],[698,.15],[698,.3],[659,.3],[659,.3],[659,.15],[659,.15],[659,.3],[587,.3],[587,.3],[659,.3],[587,.6],[784,.6]];
-  let at = context.currentTime;
-  for (const [frequency, duration] of notes) {
-    const oscillator = context.createOscillator(), gain = context.createGain();
-    oscillator.type = 'triangle'; oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(.065, at + .015); gain.gain.exponentialRampToValueAtTime(.001, at + duration * .88);
-    oscillator.connect(gain); gain.connect(context.destination); oscillator.start(at); oscillator.stop(at + duration);
-    at += duration;
-  }
-  showMusicState(true, 'Now playing: Jingle Bells.');
-  holidayTimer = setTimeout(stopHolidaySong, (at - context.currentTime) * 1000 + 150);
-}
-function startHolidaySong() {
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!Audio) { showMusicState(false, 'Audio playback is not supported in this browser.'); return; }
-  try {
-    if (!holidayAudio) {
-      holidayAudio = new Audio();
-      const created = holidayAudio;
-      created.addEventListener('statechange', () => scheduleHolidaySong(created));
+// The official player stays in an isolated iframe; no third-party scripts run in our page.
+const officialPlayer = document.getElementById('holiday-player');
+if (officialPlayer) {
+  const musicPower = document.createElement('button');
+  musicPower.type = 'button';
+  seasonControls.prepend(musicPower);
+  let musicEnabled = readPreference('haus-music') !== 'off';
+  function updateOfficialMusic() {
+    officialPlayer.hidden = !musicEnabled;
+    document.getElementById('player-off').hidden = musicEnabled;
+    musicPower.textContent = musicEnabled ? 'Turn music off' : 'Turn music on';
+    musicPower.setAttribute('aria-pressed', String(musicEnabled));
+    if (musicEnabled) {
+      const source = new URL(officialPlayer.dataset.src);
+      officialPlayer.src = source.toString();
+    } else {
+      // Removing the source stops playback even when the player is off screen.
+      officialPlayer.removeAttribute('src');
     }
-    const context = holidayAudio;
-    showMusicState(false, 'Press play if the music hasn’t started.');
-    context.resume().then(() => scheduleHolidaySong(context)).catch(() => {
-      if (context === holidayAudio) showMusicState(false, 'Press play to listen.');
-    });
-    scheduleHolidaySong(context);
-  } catch { showMusicState(false, 'Press play to listen.'); }
-}
-function toggleHolidaySong() {
-  if (holidayScheduled) { savePreference('haus-music', 'off'); stopHolidaySong(); }
-  else { savePreference('haus-music', 'on'); startHolidaySong(); }
-}
-if (musicButton) {
-  musicButton.addEventListener('click', toggleHolidaySong);
-  quickMusicButton.addEventListener('click', toggleHolidaySong);
-  showMusicState(false, 'Press play to listen.');
-  if (readPreference('haus-music') !== 'off') startHolidaySong();
+  }
+  musicPower.addEventListener('click', () => {
+    musicEnabled = !musicEnabled;
+    savePreference('haus-music', musicEnabled ? 'on' : 'off');
+    updateOfficialMusic();
+  });
+  updateOfficialMusic();
 }
