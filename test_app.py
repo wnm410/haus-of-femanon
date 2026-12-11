@@ -10,7 +10,7 @@ import pytest
 def clean():
     app.config['TESTING']=True
     with app.app_context():
-        for table in ['cards','admins','invites','recipients','limits']: db().execute(f'DELETE FROM {table}')
+        for table in ['newsletters','cards','admins','invites','recipients','limits']: db().execute(f'DELETE FROM {table}')
         for key,value in {'open':'1','year':'2026','deadline':''}.items(): db().execute('UPDATE settings SET value=? WHERE key=?',(value,key))
         db().commit()
 
@@ -91,3 +91,44 @@ def test_rate_limit_and_csv_safety():
     with app.app_context(): db().execute('DELETE FROM limits'); db().commit()
     admin(c); payload=address(); payload['name']='=1+1'; post(c,'/join',payload)
     assert b"'=1+1" in c.get('/admin/export').data
+
+
+def newsletter_pdf():
+    out=io.BytesIO()
+    Image.new('RGB',(200,300),'white').save(out,'PDF',save_all=True,append_images=[Image.new('RGB',(200,300),'blue')])
+    return out.getvalue()
+
+
+def test_newsletter_upload_read_download_and_delete():
+    c=app.test_client(); admin(c)
+    raw=newsletter_pdf()
+    r=post(c,'/admin/newsletters',{'year':'2024','title':'The 2024 news','newsletter':(io.BytesIO(raw),'news.pdf')})
+    assert r.status_code==302
+    public=app.test_client()
+    assert b'The 2024 news' in public.get('/').data
+    page=public.get('/newsletters/2024'); assert page.status_code==200
+    assert b'Page 2' in page.data and b'Download the original PDF' in page.data
+    download=public.get('/newsletters/2024/download')
+    assert download.data==raw and 'attachment;' in download.headers['Content-Disposition']
+    assert download.mimetype=='application/pdf'
+    import json
+    with app.app_context(): entry=dict(db().execute('SELECT * FROM newsletters').fetchone())
+    images=json.loads(entry['pages'])
+    assert len(images)==2
+    for page in images: assert public.get('/media/'+page['image']).status_code==200
+    assert b'already a newsletter' in post(c,'/admin/newsletters',{'year':'2024','title':'Duplicate','newsletter':(io.BytesIO(raw),'dup.pdf')},follow_redirects=True).data
+    assert post(public,'/admin/newsletters',{'year':'2023','title':'No','newsletter':(io.BytesIO(raw),'news.pdf')}).location.endswith('/admin/login')
+    assert post(c,f'/admin/newsletters/{entry["id"]}/delete').status_code==302
+    assert public.get('/newsletters/2024').status_code==404
+    assert public.get('/newsletters/2024/download').status_code==404
+    assert not (DATA/'newsletters'/entry['pdf']).exists()
+    assert all(not (DATA/'uploads'/page['image']).exists() for page in images)
+
+
+def test_newsletter_rejects_invalid_files_and_years():
+    c=app.test_client(); admin(c)
+    for raw in [b'<script>bad</script>',b'%PDF-broken']:
+        r=post(c,'/admin/newsletters',{'year':'2024','title':'Bad PDF','newsletter':(io.BytesIO(raw),'news.pdf')},follow_redirects=True)
+        assert r.status_code==200
+    assert b'year from' in post(c,'/admin/newsletters',{'year':'1900','title':'Bad year','newsletter':(io.BytesIO(newsletter_pdf()),'news.pdf')},follow_redirects=True).data
+    with app.app_context(): assert db().execute('SELECT count(*) FROM newsletters').fetchone()[0]==0

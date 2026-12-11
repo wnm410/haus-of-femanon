@@ -1,6 +1,8 @@
 import csv
 import hashlib
 import io
+import json
+import threading
 import os
 import re
 import secrets
@@ -12,6 +14,7 @@ from pathlib import Path
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, send_from_directory, session, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
+import pypdfium2 as pdfium
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -25,6 +28,8 @@ if production:
 DATA = Path(os.environ.get('DATA_DIR', 'data'))
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / 'uploads').mkdir(exist_ok=True)
+(DATA / 'newsletters').mkdir(exist_ok=True)
+PDF_LOCK = threading.Lock()
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
 
@@ -50,6 +55,7 @@ with app.app_context():
     CREATE TABLE IF NOT EXISTS invites (id INTEGER PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, used INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS recipients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, line1 TEXT NOT NULL, line2 TEXT NOT NULL, city TEXT NOT NULL, region TEXT NOT NULL, postal TEXT NOT NULL, country TEXT NOT NULL, future INTEGER NOT NULL, year INTEGER NOT NULL, token_hash TEXT UNIQUE NOT NULL, updated TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cards (id INTEGER PRIMARY KEY, year INTEGER UNIQUE NOT NULL, title TEXT NOT NULL, caption TEXT NOT NULL, front TEXT NOT NULL, back TEXT, created_by INTEGER REFERENCES admins(id), created TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS newsletters (id INTEGER PRIMARY KEY, year INTEGER UNIQUE NOT NULL, title TEXT NOT NULL, pdf TEXT NOT NULL, pages TEXT NOT NULL, created_by INTEGER REFERENCES admins(id), created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset INTEGER NOT NULL);
     ''')
     for key, value in {'name':'haus of femanon','year':str(datetime.now(timezone.utc).year),'open':'1','deadline':''}.items():
@@ -133,7 +139,10 @@ def address_fields():
 @app.get('/')
 def home():
     cards = db().execute('SELECT * FROM cards ORDER BY year DESC').fetchall()
-    return render_template('home.html', cards=cards, collecting=collection_open())
+    newsletters = [dict(row) for row in db().execute('SELECT * FROM newsletters ORDER BY year DESC')]
+    for newsletter in newsletters: newsletter['pages'] = json.loads(newsletter['pages'])
+    years = sorted({item['year'] for item in [*cards, *newsletters]}, reverse=True)
+    return render_template('home.html', cards=cards, newsletters=newsletters, archive_years=years, collecting=collection_open())
 
 
 @app.post('/join')
@@ -255,7 +264,7 @@ def setup(token):
 def dashboard():
     year=int(settings()['year'])
     people=db().execute('SELECT * FROM recipients WHERE year=? OR future=1 ORDER BY updated DESC',(year,)).fetchall()
-    return render_template('admin.html',people=people,cards=db().execute('SELECT * FROM cards ORDER BY year DESC').fetchall(),members=db().execute('SELECT id,name,email FROM admins').fetchall(),total=db().execute('SELECT count(*) FROM recipients').fetchone()[0],tab=request.args.get('tab','addresses'))
+    return render_template('admin.html',people=people,newsletters=db().execute('SELECT * FROM newsletters ORDER BY year DESC').fetchall(),cards=db().execute('SELECT * FROM cards ORDER BY year DESC').fetchall(),members=db().execute('SELECT id,name,email FROM admins').fetchall(),total=db().execute('SELECT count(*) FROM recipients').fetchone()[0],tab=request.args.get('tab','addresses'))
 
 
 @app.post('/admin/settings')
@@ -293,6 +302,101 @@ def store_image(file):
             return filename
     except (UnidentifiedImageError,OSError,Image.DecompressionBombError,Image.DecompressionBombWarning):
         raise ValueError('We couldn’t read that image. Try a smaller JPG, PNG, or WebP file.')
+
+
+def publish_newsletter(file, year, title, created_by=None):
+    """Publish a PDF and inert page previews. Used by admin uploads and private imports."""
+    if not 2018 <= int(year) <= 2100 or not title or len(title) > 100:
+        raise ValueError('Choose a year from 2018 to 2100 and a title under 100 characters.')
+    if db().execute('SELECT id FROM newsletters WHERE year=?', (year,)).fetchone():
+        raise ValueError('There’s already a newsletter for that year.')
+    raw = file.read(24 * 1024 * 1024 + 1)
+    if len(raw) > 24 * 1024 * 1024 or not raw.startswith(b'%PDF-'):
+        raise ValueError('Choose a PDF smaller than 24 MB.')
+    filenames, pages = [], []
+    pdf_name = secrets.token_hex(16) + '.pdf'
+    try:
+        # PDFium is not thread-safe. Render bounded-size pages without PDF actions/scripts.
+        with PDF_LOCK, pdfium.PdfDocument(raw) as document:
+            if not 1 <= len(document) <= 20:
+                raise ValueError('Newsletters can have 1 to 20 pages.')
+            for index in range(len(document)):
+                page = document[index]
+                try:
+                    width, height = page.get_size()
+                    if min(width, height) <= 0 or max(width, height) / min(width, height) > 10:
+                        raise ValueError('This PDF has an unsupported page size.')
+                    filename = secrets.token_hex(16) + '.jpg'
+                    filenames.append(filename)
+                    bitmap = page.render(scale=2200 / max(width, height))
+                    try:
+                        bitmap.to_pil().convert('RGB').save(DATA / 'uploads' / filename, 'JPEG', quality=92)
+                    finally:
+                        bitmap.close()
+                    textpage = page.get_textpage()
+                    try:
+                        text = textpage.get_text_range()
+                    finally:
+                        textpage.close()
+                    pages.append({'image':filename, 'text':text})
+                finally:
+                    page.close()
+        (DATA / 'newsletters' / pdf_name).write_bytes(raw)
+        db().execute('INSERT INTO newsletters (year,title,pdf,pages,created_by,created) VALUES (?,?,?,?,?,?)',
+                     (year,title,pdf_name,json.dumps(pages),created_by,datetime.now(timezone.utc).isoformat()))
+        db().commit()
+    except Exception as error:
+        db().rollback()
+        for filename in filenames: (DATA / 'uploads' / filename).unlink(missing_ok=True)
+        (DATA / 'newsletters' / pdf_name).unlink(missing_ok=True)
+        if isinstance(error, ValueError): raise
+        if isinstance(error, (pdfium.PdfiumError, sqlite3.IntegrityError)):
+            raise ValueError('We couldn’t import this PDF. Check that it opens without a password and that this year is not already in the archive.') from error
+        raise
+
+
+@app.get('/newsletters/<int:year>')
+def newsletter(year):
+    entry = db().execute('SELECT * FROM newsletters WHERE year=?', (year,)).fetchone()
+    if not entry: abort(404)
+    return render_template('newsletter.html', newsletter=entry, pages=json.loads(entry['pages']))
+
+
+@app.get('/newsletters/<int:year>/download')
+def newsletter_download(year):
+    entry = db().execute('SELECT * FROM newsletters WHERE year=?', (year,)).fetchone()
+    if not entry: abort(404)
+    response = send_from_directory(DATA / 'newsletters', entry['pdf'], as_attachment=True,
+                                   download_name=f'haus-of-femanon-newsletter-{year}.pdf', mimetype='application/pdf')
+    return response
+
+
+@app.post('/admin/newsletters')
+@require_admin
+def upload_newsletter():
+    try:
+        year = request.form.get('year', '')
+        if not year.isdigit(): raise ValueError('Enter a valid year.')
+        file = request.files.get('newsletter')
+        if not file or not file.filename: raise ValueError('Choose a newsletter PDF.')
+        publish_newsletter(file.stream, int(year), request.form.get('title','').strip(), session['admin_id'])
+        flash('Your newsletter is in the archive.')
+    except ValueError as error:
+        flash(str(error), 'error')
+    return redirect(url_for('dashboard', tab='newsletters'))
+
+
+@app.post('/admin/newsletters/<int:newsletter_id>/delete')
+@require_admin
+def delete_newsletter(newsletter_id):
+    entry = db().execute('SELECT * FROM newsletters WHERE id=?', (newsletter_id,)).fetchone()
+    if not entry: abort(404)
+    db().execute('DELETE FROM newsletters WHERE id=?', (newsletter_id,))
+    db().commit()
+    for page in json.loads(entry['pages']): (DATA / 'uploads' / page['image']).unlink(missing_ok=True)
+    (DATA / 'newsletters' / entry['pdf']).unlink(missing_ok=True)
+    flash('Newsletter removed from the archive.')
+    return redirect(url_for('dashboard', tab='newsletters'))
 
 
 @app.post('/admin/cards')
@@ -397,7 +501,7 @@ def robots():
 @app.errorhandler(413)
 @app.errorhandler(429)
 def error_page(error):
-    messages={404:'This page may have moved, or this private link is no longer valid.',413:'That upload is a little too big. Please keep the two images under 24 MB combined.'}
+    messages={404:'This page may have moved, or this private link is no longer valid.',413:'That upload is a little too big. Please keep each upload under 24 MB.'}
     return render_template('error.html',code=error.code,message=messages.get(error.code,error.description)),error.code
 
 
