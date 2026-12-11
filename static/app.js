@@ -115,30 +115,110 @@ window.addEventListener('resize', sizeSnow);
 document.addEventListener('visibilitychange', updateSnow);
 sizeSnow(); updateSnow();
 
-// The official player stays in an isolated iframe; no third-party scripts run in our page.
-const officialPlayer = document.getElementById('holiday-player');
-if (officialPlayer) {
+// Traditional Coventry Carol; public-domain melody source documented in README.
+const musicToggle = document.getElementById('music-toggle');
+if (musicToggle) {
   const musicPower = document.createElement('button');
   musicPower.type = 'button';
   seasonControls.prepend(musicPower);
-  let musicEnabled = readPreference('haus-music') !== 'off';
-  function updateOfficialMusic() {
-    officialPlayer.hidden = !musicEnabled;
-    document.getElementById('player-off').hidden = musicEnabled;
-    musicPower.textContent = musicEnabled ? 'Turn music off' : 'Turn music on';
-    musicPower.setAttribute('aria-pressed', String(musicEnabled));
-    if (musicEnabled) {
-      const source = new URL(officialPlayer.dataset.src);
-      officialPlayer.src = source.toString();
-    } else {
-      // Removing the source stops playback even when the player is off screen.
-      officialPlayer.removeAttribute('src');
+  const player = document.getElementById('profile-song');
+  const status = document.getElementById('music-status');
+  let context = null;
+  let scheduled = false;
+  let finishTimer = null;
+  const melody = [
+    [69,1],[69,1],[68,1], [69,2],[72,1], [71,2],[69,1], [68,3],
+    [69,1],[71,1],[72,1], [74,2],[71,1], [69,4],[null,1],[76,1],
+    [74,2],[72,1], [71,2],[72,1], [71,2],[69,1], [68,3],
+    [69,1],[68,1],[69,1], [74,2],[71,1], [73,6]
+  ];
+  // Sparse accompaniment, one soft bass note per bar.
+  const bass = [45,45,50,40,45,50,45,45,43,40,50,40,45,50,45,45];
+  function showState(playing) {
+    player.classList.toggle('playing', playing);
+    musicToggle.textContent = playing ? '■' : '▶';
+    musicToggle.setAttribute('aria-label', playing ? 'Stop Coventry Carol' : 'Play Coventry Carol');
+    musicToggle.setAttribute('aria-pressed', String(playing));
+    musicPower.textContent = playing ? 'Stop music' : 'Play music';
+    musicPower.setAttribute('aria-pressed', String(playing));
+    status.textContent = playing ? 'Music box · playing' : 'Music box · press play';
+  }
+  function stopMusic() {
+    clearTimeout(finishTimer);
+    const old = context;
+    context = null;
+    scheduled = false;
+    if (old && old.state !== 'closed') old.close().catch(() => {});
+    showState(false);
+  }
+  function startMusic() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      status.textContent = 'Music is unavailable in this browser';
+      return;
+    }
+    try {
+      if (!context || context.state === 'closed') context = new Audio();
+      const audio = context;
+      function schedule() {
+        if (context !== audio || scheduled || audio.state !== 'running') return;
+        scheduled = true;
+        const output = audio.createGain();
+        output.gain.value = 0.55;
+        output.connect(audio.destination);
+        function bell(note, at, duration, level, harmonics = true) {
+          const frequency = 440 * Math.pow(2, (note - 69) / 12);
+          for (const [multiple, strength] of (harmonics ? [[1,1],[2,0.22],[3,0.06]] : [[1,1]])) {
+            const oscillator = audio.createOscillator();
+            const envelope = audio.createGain();
+            oscillator.type = 'sine';
+            oscillator.frequency.value = frequency * multiple;
+            envelope.gain.setValueAtTime(0, at);
+            envelope.gain.linearRampToValueAtTime(level * strength, at + 0.012);
+            envelope.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+            oscillator.connect(envelope);
+            envelope.connect(output);
+            oscillator.start(at);
+            oscillator.stop(at + duration + 0.03);
+            oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+          }
+        }
+        const beat = 60 / 80;
+        const beginning = audio.currentTime + 0.08;
+        let position = 0;
+        for (const [note, length] of melody) {
+          if (note !== null) bell(note, beginning + position * beat, length * beat + 0.35, 0.14);
+          position += length;
+        }
+        bass.forEach((note, bar) => bell(note, beginning + bar * 3 * beat, 2.6 * beat, 0.065, false));
+        showState(true);
+        finishTimer = setTimeout(stopMusic, (position * beat + 0.65) * 1000);
+      }
+      audio.onstatechange = () => {
+        schedule();
+        if (context === audio && scheduled) showState(audio.state === 'running');
+      };
+      audio.resume().then(schedule).catch(() => {
+        if (context === audio) stopMusic();
+      });
+      schedule();
+    } catch (_) {
+      stopMusic();
+      status.textContent = 'Music is unavailable in this browser';
     }
   }
-  musicPower.addEventListener('click', () => {
-    musicEnabled = !musicEnabled;
-    savePreference('haus-music', musicEnabled ? 'on' : 'off');
-    updateOfficialMusic();
-  });
-  updateOfficialMusic();
+  function toggleMusic() {
+    if (context && context.state === 'running' && scheduled) {
+      savePreference('haus-music', 'off');
+      stopMusic();
+    } else {
+      savePreference('haus-music', 'on');
+      startMusic();
+    }
+  }
+  musicToggle.addEventListener('click', toggleMusic);
+  musicPower.addEventListener('click', toggleMusic);
+  window.addEventListener('pagehide', stopMusic);
+  showState(false);
+  if (readPreference('haus-music') !== 'off') startMusic();
 }
