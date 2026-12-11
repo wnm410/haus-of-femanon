@@ -134,6 +134,12 @@ if (musicToggle) {
   ];
   // Sparse accompaniment, one soft bass note per bar.
   const bass = [45,45,50,40,45,50,45,45,43,40,50,40,45,50,45,45];
+  const harmony = [
+    [57,60,64],[57,60,64],[57,62,65],[56,59,64],
+    [57,60,64],[57,62,65],[57,60,64],[55,60,64],
+    [55,59,62],[56,59,64],[57,62,65],[56,59,64],
+    [57,60,64],[57,62,65],[57,61,64],[57,61,64]
+  ];
   function showState(playing) {
     player.classList.toggle('playing', playing);
     musicToggle.textContent = playing ? '■' : '▶';
@@ -166,7 +172,7 @@ if (musicToggle) {
         const output = audio.createGain();
         output.gain.value = 0.55;
         output.connect(audio.destination);
-        function bell(note, at, duration, level, harmonics = true) {
+        function bell(note, at, duration, level, harmonics = true, sustained = false) {
           const frequency = 440 * Math.pow(2, (note - 69) / 12);
           for (const [multiple, strength] of (harmonics ? [[1,1],[2,0.22],[3,0.06]] : [[1,1]])) {
             const oscillator = audio.createOscillator();
@@ -174,7 +180,8 @@ if (musicToggle) {
             oscillator.type = 'sine';
             oscillator.frequency.value = frequency * multiple;
             envelope.gain.setValueAtTime(0, at);
-            envelope.gain.linearRampToValueAtTime(level * strength, at + 0.012);
+            envelope.gain.linearRampToValueAtTime(level * strength, at + (sustained ? 0.18 : 0.018));
+            envelope.gain.exponentialRampToValueAtTime(level * strength * 0.55, at + duration * 0.65);
             envelope.gain.exponentialRampToValueAtTime(0.0001, at + duration);
             oscillator.connect(envelope);
             envelope.connect(output);
@@ -183,16 +190,23 @@ if (musicToggle) {
             oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
           }
         }
-        const beat = 60 / 80;
+        const beat = 60 / 72;
         const beginning = audio.currentTime + 0.08;
         let position = 0;
         for (const [note, length] of melody) {
-          if (note !== null) bell(note, beginning + position * beat, length * beat + 0.35, 0.14);
+          if (note !== null) bell(note, beginning + position * beat, length * beat + 0.85, 0.19);
           position += length;
         }
-        bass.forEach((note, bar) => bell(note, beginning + bar * 3 * beat, 2.6 * beat, 0.065, false));
+        bass.forEach((note, bar) => bell(note, beginning + bar * 3 * beat, 3.4 * beat, 0.075, false, true));
+        harmony.forEach((chord, bar) => {
+          const at = beginning + bar * 3 * beat;
+          // Warm sustained middle voices, with a quiet upper bell on each beat.
+          chord.forEach(note => bell(note, at, 3.5 * beat, 0.024, false, true));
+          [0,2,1].forEach((voice, step) => bell(chord[voice] + 12,
+            at + step * beat, 1.8 * beat, 0.032));
+        });
         showState(true);
-        finishTimer = setTimeout(stopMusic, (position * beat + 0.65) * 1000);
+        finishTimer = setTimeout(stopMusic, (position * beat + 1.0) * 1000);
       }
       audio.onstatechange = () => {
         schedule();
