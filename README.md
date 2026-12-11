@@ -50,4 +50,4 @@ pytest -q
 
 Tests use isolated temporary data and cover authentication, CSRF, six-admin limits, invitation reuse, recipient-link privacy, updates/removal, upload validation/deletion, future-year consent, season closure, CSV safety, and rate limiting.
 
-Fonts: Fraunces and DM Sans, licensed under the SIL Open Font License; license files are in `static/`. Holly illustration and card artwork are original SVG/CSS.
+Design: a 2005-era social-profile layout with system fonts, blue navigation, orange section headings, profile details, and six clearly labeled placeholder avatars. The optional profile song is a short Web Audio rendition of the public-domain Jingle Bells melody; it never autoplays. The original pixel-tree illustration is in `static/profile.svg`. Legacy Fraunces and DM Sans assets remain under the SIL Open Font License but are not loaded by this theme.

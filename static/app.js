@@ -21,3 +21,38 @@ document.querySelectorAll('form').forEach(form => form.addEventListener('submit'
   const button = form.querySelector('button[type="submit"], button:not([type])');
   if (button) { button.disabled = true; button.textContent = 'One moment…'; }
 }));
+
+// A short, user-initiated rendition of the public-domain Jingle Bells melody.
+let holidayAudio = null;
+let holidayTimer = null;
+const musicButton = document.getElementById('music-toggle');
+function stopHolidaySong() {
+  if (holidayAudio) { holidayAudio.close(); holidayAudio = null; }
+  clearTimeout(holidayTimer);
+  musicButton.textContent = '▶';
+  musicButton.setAttribute('aria-pressed', 'false');
+  musicButton.setAttribute('aria-label', 'Play Jingle Bells');
+  document.getElementById('music-status').textContent = 'Press play for some extremely 2005 holiday spirit.';
+  musicButton.closest('.music-player').classList.remove('playing');
+}
+musicButton?.addEventListener('click', async () => {
+  if (holidayAudio) { stopHolidaySong(); return; }
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) { document.getElementById('music-status').textContent = 'Your browser does not support the tiny computer orchestra.'; return; }
+  holidayAudio = new Audio();
+  await holidayAudio.resume();
+  const notes = [[659,.3],[659,.3],[659,.6],[659,.3],[659,.3],[659,.6],[659,.3],[784,.3],[523,.45],[587,.15],[659,.9],[698,.3],[698,.3],[698,.45],[698,.15],[698,.3],[659,.3],[659,.3],[659,.15],[659,.15],[659,.3],[587,.3],[587,.3],[659,.3],[587,.6],[784,.6]];
+  let at = holidayAudio.currentTime;
+  for (const [frequency, duration] of notes) {
+    const oscillator = holidayAudio.createOscillator();
+    const gain = holidayAudio.createGain();
+    oscillator.type = 'triangle'; oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(.065, at + .015); gain.gain.exponentialRampToValueAtTime(.001, at + duration * .88);
+    oscillator.connect(gain); gain.connect(holidayAudio.destination); oscillator.start(at); oscillator.stop(at + duration);
+    at += duration;
+  }
+  musicButton.textContent = '■'; musicButton.setAttribute('aria-pressed', 'true'); musicButton.setAttribute('aria-label', 'Stop Jingle Bells');
+  musicButton.closest('.music-player').classList.add('playing');
+  document.getElementById('music-status').textContent = 'Now playing: festive dial-up nostalgia. Click stop to mute.';
+  holidayTimer = setTimeout(stopHolidaySong, (at - holidayAudio.currentTime) * 1000 + 150);
+});
