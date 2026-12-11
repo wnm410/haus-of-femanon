@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ site.name }} — a little Christmas, by mail{% endblock %}</title>
+<meta name="description" content="Six friends. One annual Christmas card. Join the haus of femanon mailing list and visit our Christmas card archive.">
+<meta name="theme-color" content="#173e32"><link rel="icon" href="{{ url_for('static',filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"><script src="{{ url_for('static',filename='app.js') }}" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="announcement">A LITTLE TRADITION. A LOT OF CHRISTMAS SPIRIT. <span>✦</span> EST. CIRCA 2018</div>
+<header class="site-header"><a class="wordmark" href="/">{{ site.name }}<span>THE ANNUAL CHRISTMAS CARD</span></a><nav aria-label="Main navigation"><a href="/#archive">The archive</a><a class="nav-cta" href="/#list">Get a card <span aria-hidden="true">✧</span></a></nav></header>
+{% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="flashes" role="status">{% for category,message in messages %}<p class="flash {{ category }}">{{ message }}</p>{% endfor %}</div>{% endif %}{% endwith %}
+<main id="main">{% block content %}{% endblock %}</main>
+<footer><div class="footer-brand">{{ site.name }}<span>Made with love. Sent with a stamp.</span></div><div><a href="/#list">Join the list</a><a href="/#archive">Christmases past</a><a href="/admin">Members’ entrance</a></div><p>Six friends. An annual tradition. A little something for your fridge.</p></footer>
+</body></html>

@@ -1,0 +1,12 @@
+<div class="form-grid">
+<label class="wide">Name on the envelope <input name="name" autocomplete="name" maxlength="200" placeholder="Your name or household" value="{{ values.name or '' }}" required></label>
+<label class="wide">Email <input name="email" type="email" autocomplete="email" maxlength="200" placeholder="you@example.com" value="{{ values.email or '' }}" required><small>For our card list only. Never shown publicly.</small></label>
+<label class="wide">Street address <input name="line1" autocomplete="address-line1" maxlength="200" placeholder="123 Candy Cane Lane" value="{{ values.line1 or '' }}" required></label>
+<label class="wide">Apartment, suite, etc. <span class="optional">optional</span><input name="line2" autocomplete="address-line2" maxlength="200" placeholder="Apartment, unit, or floor" value="{{ values.line2 or '' }}"></label>
+<label>City <input name="city" autocomplete="address-level2" maxlength="200" value="{{ values.city or '' }}" required></label>
+<label>State / province <input name="region" autocomplete="address-level1" maxlength="200" value="{{ values.region or '' }}"></label>
+<label>ZIP / postal code <input name="postal" autocomplete="postal-code" maxlength="200" value="{{ values.postal or '' }}"></label>
+<label>Country <input name="country" autocomplete="country-name" maxlength="200" value="{{ values.country or 'United States' }}" required></label>
+</div>
+<label class="check"><input type="checkbox" name="future" value="yes" {% if values.future in [1,'yes'] %}checked{% endif %}><span>Keep me on the list for future Christmases.<small>No need to sign up again each year. You can update or remove your address anytime using your private link.</small></span></label>
+<div class="honeypot" aria-hidden="true"><label>Leave this blank<input name="website" tabindex="-1" autocomplete="off"></label></div>
