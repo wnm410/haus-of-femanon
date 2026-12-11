@@ -47,9 +47,10 @@ function sizeSnow() {
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   snowCanvas.width = Math.round(snowWidth * ratio); snowCanvas.height = Math.round(snowHeight * ratio);
   snowContext?.setTransform(ratio, 0, 0, ratio, 0, 0);
-  flakes = Array.from({length: Math.min(75, Math.max(25, Math.round(snowWidth / 19)))}, () => ({
+  flakes = Array.from({length: Math.min(120, Math.max(45, Math.round(snowWidth / 12)))}, () => ({
     x: Math.random() * snowWidth, y: Math.random() * snowHeight,
-    radius: 1.4 + Math.random() * 2.4, speed: 20 + Math.random() * 37,
+    radius: 3 + Math.pow(Math.random(), 1.4) * 10, speed: 18 + Math.random() * 35,
+    shape: Math.floor(Math.random() * 3), rotation: Math.random() * Math.PI, spin: (Math.random() - .5) * .5,
     phase: Math.random() * Math.PI * 2, drift: 5 + Math.random() * 11
   }));
 }
@@ -59,17 +60,44 @@ function drawSnow(time) {
   const delta = previousSnowTime === null ? 0 : Math.min((time - previousSnowTime) / 1000, .05);
   previousSnowTime = time;
   snowContext.clearRect(0, 0, snowWidth, snowHeight);
-  snowContext.fillStyle = 'rgba(255,255,255,.9)';
-  snowContext.strokeStyle = 'rgba(111,153,197,.4)';
-  snowContext.lineWidth = .7;
+  snowContext.lineCap = 'round';
+  snowContext.lineJoin = 'round';
   for (const flake of flakes) {
     flake.y += flake.speed * delta;
     flake.x += Math.sin(time / 1600 + flake.phase) * flake.drift * delta;
-    if (flake.y > snowHeight + 5) { flake.y = -5; flake.x = Math.random() * snowWidth; }
-    if (flake.x < -5) flake.x = snowWidth + 5;
-    if (flake.x > snowWidth + 5) flake.x = -5;
-    snowContext.beginPath(); snowContext.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
-    snowContext.fill(); snowContext.stroke();
+    flake.rotation += flake.spin * delta;
+    if (flake.y > snowHeight + 18) { flake.y = -18; flake.x = Math.random() * snowWidth; }
+    if (flake.x < -18) flake.x = snowWidth + 18;
+    if (flake.x > snowWidth + 18) flake.x = -18;
+    snowContext.save();
+    snowContext.translate(flake.x, flake.y);
+    snowContext.rotate(flake.rotation);
+    snowContext.beginPath();
+    const r = flake.radius;
+    for (let arm = 0; arm < 6; arm++) {
+      const angle = arm * Math.PI / 3;
+      const point = (along, across = 0) => [Math.cos(angle) * along - Math.sin(angle) * across, Math.sin(angle) * along + Math.cos(angle) * across];
+      snowContext.moveTo(0, 0); snowContext.lineTo(...point(r));
+      if (flake.shape !== 0) {
+        for (const branch of (flake.shape === 2 ? [.44, .73] : [.62])) {
+          snowContext.moveTo(...point(r * branch - r * .2, -r * .22));
+          snowContext.lineTo(...point(r * branch));
+          snowContext.lineTo(...point(r * branch - r * .2, r * .22));
+        }
+      }
+      if (flake.shape === 2) {
+        snowContext.moveTo(...point(r * .26));
+        snowContext.lineTo(Math.cos(angle + Math.PI / 3) * r * .26, Math.sin(angle + Math.PI / 3) * r * .26);
+      }
+    }
+    // A fine blue edge keeps white crystals visible over the white profile panels.
+    snowContext.strokeStyle = 'rgba(112,155,199,.38)';
+    snowContext.lineWidth = r > 8 ? 2.1 : 1.7;
+    snowContext.stroke();
+    snowContext.strokeStyle = 'rgba(255,255,255,.94)';
+    snowContext.lineWidth = r > 8 ? 1.2 : .9;
+    snowContext.stroke();
+    snowContext.restore();
   }
   snowFrame = requestAnimationFrame(drawSnow);
 }
