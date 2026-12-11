@@ -115,7 +115,7 @@ window.addEventListener('resize', sizeSnow);
 document.addEventListener('visibilitychange', updateSnow);
 sizeSnow(); updateSnow();
 
-// Traditional Coventry Carol; public-domain melody source documented in README.
+// Public-domain carol melodies; sources documented in README.
 const musicToggle = document.getElementById('music-toggle');
 if (musicToggle) {
   const musicPower = document.createElement('button');
@@ -125,7 +125,8 @@ if (musicToggle) {
   const status = document.getElementById('music-status');
   let context = null;
   let scheduled = false;
-  let finishTimer = null;
+  let trackIndex = 0;
+  let verseIndex = 0;
   const melody = [
     [69,1],[69,1],[68,1], [69,2],[72,1], [71,2],[69,1], [68,3],
     [69,1],[71,1],[72,1], [74,2],[71,1], [69,4],[null,1],[76,1],
@@ -140,17 +141,73 @@ if (musicToggle) {
     [55,59,62],[56,59,64],[57,62,65],[56,59,64],
     [57,60,64],[57,62,65],[57,61,64],[57,61,64]
   ];
+  const joyMelody = [
+    [72,1],[71,.75],[69,.25], [67,1.5],[65,.5], [64,1],[62,1],
+    [60,1.5],[67,.5], [69,1.5],[69,.5], [71,1.5],[71,.5],
+    [72,1.5],[72,.5], [72,.5],[71,.5],[69,.5],[67,.5],
+    [67,.75],[65,.25],[64,.5],[72,.5], [72,.5],[71,.5],[69,.5],[67,.5],
+    [67,.75],[65,.25],[64,.5],[64,.5], [64,.5],[64,.5],[64,.5],[64,.25],[65,.25],
+    [67,1.5],[65,.25],[64,.25], [62,.5],[62,.5],[62,.5],[62,.25],[64,.25],
+    [65,1.5],[64,.25],[62,.25], [60,.5],[72,1],[69,.5],
+    [67,.75],[65,.25],[64,.5],[65,.5], [64,1],[62,1], [60,2]
+  ];
+  const major = [55,60,64], dominant = [55,59,62], subdominant = [57,60,65];
+  // Build all twelve cumulative verses; schedule one verse at a time.
+  function twelveDaysVerse(day) {
+    const notes = [], chords = [];
+    let cursor = 0;
+    function phrase(line, chord = [60,64,67], flourish = false) {
+      const duration = line.reduce((sum, note) => sum + note[1], 0);
+      chords.push({at:cursor, duration, chord, day, flourish});
+      notes.push(...line);
+      cursor += duration;
+    }
+    phrase([[67,.5],[67,.5],[67,1],[72,.5],[72,.5],[72,1],[71,.5],[72,.5]]);
+    phrase([[74,.5],[76,.5],[77,.5],[74,.5],[76,1],[null,1]], [60,65,69]);
+    for (let gift = day; gift >= 6; gift--) {
+      phrase([[79,.5],[79,.5],[74,.5],[76,.5],[77,.5],[74,.5]], [59,62,67]);
+    }
+    if (day >= 5) {
+      // The familiar big pause for five gold rings, stretched for a little theatre.
+      phrase([[79,3],[81,.75],[78,2.25],[79,5]], [59,62,67], true);
+      phrase([[79,.5],[77,.5],[76,.5],[74,.5],[72,1]]);
+      phrase([[77,1],[72,1],[76,1]], [60,65,69]);
+      phrase([[74,.5],[72,.5],[71,.5],[69,.5],[67,1],[76,.5],[77,.5]], [59,62,67]);
+    } else {
+      for (let gift = day; gift >= 2; gift--) {
+        phrase([[79,1],[74,.5],[76,.5],[77,1]], [59,62,67]);
+      }
+      phrase(day > 1 ? [[76,.5],[77,.5]] : [[77,.5]], [60,65,69]);
+    }
+    phrase([[79,1],[81,.5],[77,.5],[76,.5],[72,.5],[74,1]]);
+    phrase([[72,day === 12 ? 4 : 2],[null,1]]);
+    return {melody:notes, chords, bass:[], harmony:[]};
+  }
+  const tracks = [
+    {title:'Coventry Carol', tempo:72, barBeats:3, melody, bass, harmony},
+    {title:'Joy to the World', tempo:76, barBeats:2, melody:joyMelody,
+      bass:[48,48,43,48,41,43,48,48,48,48,48,48,48,43,43,48,48,43,48],
+      harmony:[major,major,dominant,major,subdominant,dominant,major,
+        major,major,major,major,major,major,dominant,dominant,major,major,dominant,major]}
+    ,{title:'The Twelve Days of Christmas', tempo:112, barBeats:4,
+      verses:Array.from({length:12}, (_, i) => twelveDaysVerse(i + 1))}
+  ];
+  const nextButton = document.createElement('button');
+  nextButton.type = 'button';
+  nextButton.textContent = '»';
+  nextButton.setAttribute('aria-label', 'Next song');
+  musicToggle.after(nextButton);
   function showState(playing) {
     player.classList.toggle('playing', playing);
     musicToggle.textContent = playing ? '■' : '▶';
-    musicToggle.setAttribute('aria-label', playing ? 'Stop Coventry Carol' : 'Play Coventry Carol');
+    musicToggle.setAttribute('aria-label', (playing ? 'Stop ' : 'Play ') + tracks[trackIndex].title);
+    document.getElementById('song-title').textContent = tracks[trackIndex].title;
     musicToggle.setAttribute('aria-pressed', String(playing));
     musicPower.textContent = playing ? 'Stop music' : 'Play music';
     musicPower.setAttribute('aria-pressed', String(playing));
-    status.textContent = playing ? 'Music box · playing' : 'Music box · press play';
+    status.textContent = `${tracks[trackIndex].verses ? `Day ${verseIndex + 1} of 12` : 'Music box'} · ${trackIndex + 1} of ${tracks.length} · ${playing ? 'playing' : 'press play'}`;
   }
   function stopMusic() {
-    clearTimeout(finishTimer);
     const old = context;
     context = null;
     scheduled = false;
@@ -190,23 +247,56 @@ if (musicToggle) {
             oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
           }
         }
-        const beat = 60 / 72;
+        const song = tracks[trackIndex];
+        const track = song.verses ? {...song, ...song.verses[verseIndex]} : song;
+        const beat = 60 / track.tempo;
         const beginning = audio.currentTime + 0.08;
         let position = 0;
-        for (const [note, length] of melody) {
+        for (const [note, length] of track.melody) {
           if (note !== null) bell(note, beginning + position * beat, length * beat + 0.85, 0.19);
           position += length;
         }
-        bass.forEach((note, bar) => bell(note, beginning + bar * 3 * beat, 3.4 * beat, 0.075, false, true));
-        harmony.forEach((chord, bar) => {
-          const at = beginning + bar * 3 * beat;
+        track.bass.forEach((note, bar) => bell(note, beginning + bar * track.barBeats * beat, (track.barBeats + 0.4) * beat, 0.075, false, true));
+        track.harmony.forEach((chord, bar) => {
+          const at = beginning + bar * track.barBeats * beat;
           // Warm sustained middle voices, with a quiet upper bell on each beat.
-          chord.forEach(note => bell(note, at, 3.5 * beat, 0.024, false, true));
-          [0,2,1].forEach((voice, step) => bell(chord[voice] + 12,
+          chord.forEach(note => bell(note, at, (track.barBeats + 0.5) * beat, 0.024, false, true));
+          (track.barBeats === 3 ? [0,2,1] : [0,2]).forEach((voice, step) => bell(chord[voice] + 12,
             at + step * beat, 1.8 * beat, 0.032));
         });
+        for (const cue of track.chords || []) {
+          const at = beginning + cue.at * beat;
+          const duration = cue.duration * beat;
+          const fullness = 0.6 + cue.day / 30;
+          bell(cue.chord[0] - 12, at, duration + 0.15, 0.06, false, true);
+          if (cue.day >= 3 || cue.flourish) {
+            cue.chord.forEach(note => bell(note, at, duration + 0.15,
+              (cue.flourish ? 0.04 : 0.022) * fullness, false, true));
+          }
+          const interval = cue.day >= 9 ? 0.5 : cue.day >= 6 ? 1 : 2;
+          for (let offset = 0, step = 0; offset < cue.duration; offset += interval, step++) {
+            const note = cue.chord[[0,2,1,2][step % 4]] + 12;
+            bell(note, at + offset * beat, beat * 1.25, 0.028 * fullness);
+            if (cue.flourish) bell(note + 12, at + offset * beat, beat * 1.5, 0.018);
+          }
+        }
         showState(true);
-        finishTimer = setTimeout(stopMusic, (position * beat + 1.0) * 1000);
+        // An audio-clock marker advances the playlist even if browser timers are throttled.
+        const marker = audio.createOscillator();
+        const silence = audio.createGain();
+        silence.gain.value = 0;
+        marker.connect(silence);
+        silence.connect(audio.destination);
+        marker.start(beginning);
+        marker.stop(beginning + position * beat + 1.3);
+        marker.onended = () => {
+          marker.disconnect(); silence.disconnect(); output.disconnect();
+          if (context !== audio) return;
+          if (song.verses && verseIndex + 1 < song.verses.length) verseIndex++;
+          else { verseIndex = 0; trackIndex = (trackIndex + 1) % tracks.length; }
+          scheduled = false;
+          schedule();
+        };
       }
       audio.onstatechange = () => {
         schedule();
@@ -230,6 +320,14 @@ if (musicToggle) {
       startMusic();
     }
   }
+  nextButton.addEventListener('click', () => {
+    const wasPlaying = context && context.state === 'running';
+    stopMusic();
+    trackIndex = (trackIndex + 1) % tracks.length;
+    verseIndex = 0;
+    showState(false);
+    if (wasPlaying) startMusic();
+  });
   musicToggle.addEventListener('click', toggleMusic);
   musicPower.addEventListener('click', toggleMusic);
   window.addEventListener('pagehide', stopMusic);
