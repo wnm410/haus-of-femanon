@@ -153,6 +153,14 @@ def register_mailing(app, db, require_admin, settings, digest, members):
         flash('Marked as separate recipients. Both may be printed unless held or incomplete.')
         return redirect(url_for('duplicate_review'))
 
+    @app.post('/admin/import/include-future')
+    @require_admin
+    def include_imported_future():
+        count=db().execute('UPDATE recipients SET future=1,updated=? WHERE import_key IS NOT NULL AND future=0', (datetime.now(timezone.utc).isoformat(),)).rowcount
+        db().commit()
+        flash(f'{count} imported recipients now included in every future Christmas list.')
+        return redirect(url_for('addresses'))
+
     @app.route('/admin/import',methods=['GET','POST'])
     @require_admin
     def import_addresses():

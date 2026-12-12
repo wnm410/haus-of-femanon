@@ -233,3 +233,20 @@ def test_label_pdf_pagination_offsets_and_protection():
     assert post(c,'/admin/labels',{'layout':'5160','start':'31'}).status_code==400
     assert post(c,'/admin/labels',{'layout':'invalid','start':'1'}).status_code==400
     assert post(app.test_client(),'/admin/labels',{'layout':'5160','start':'1'}).status_code==302
+
+
+def test_bulk_future_enrollment_only_changes_imported_recipients():
+    c=app.test_client(); admin(c)
+    preview=post(c,'/admin/import',{'csv':csv_upload([dict(name='Imported Future Person')])})
+    post(c,preview.location+'/confirm')
+    public=app.test_client(); post(public,'/join',address())
+    with app.app_context():
+        db().execute('UPDATE recipients SET on_hold=1 WHERE import_key IS NOT NULL'); db().commit()
+    assert post(public,'/admin/import/include-future').status_code==302
+    assert c.post('/admin/import/include-future').status_code==400
+    assert post(c,'/admin/import/include-future').status_code==302
+    with app.app_context():
+        imported=db().execute('SELECT * FROM recipients WHERE import_key IS NOT NULL').fetchone()
+        assert imported['future']==1 and imported['on_hold']==1
+        assert db().execute('SELECT future FROM recipients WHERE import_key IS NULL').fetchone()[0]==0
+    assert b'0 imported recipients' in post(c,'/admin/import/include-future',follow_redirects=True).data
