@@ -17,7 +17,7 @@ document.getElementById('address-search')?.addEventListener('input', e => {
   document.getElementById('no-results').hidden = count > 0;
 });
 document.querySelectorAll('form').forEach(form => form.addEventListener('submit', e => {
-  if (e.defaultPrevented) return;
+  if (e.defaultPrevented || form.hasAttribute('data-download')) return;
   const button = form.querySelector('button[type="submit"], button:not([type])');
   if (button) { button.disabled = true; button.textContent = 'One moment…'; }
 }));
