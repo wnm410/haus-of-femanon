@@ -132,3 +132,26 @@ def test_newsletter_rejects_invalid_files_and_years():
         assert r.status_code==200
     assert b'year from' in post(c,'/admin/newsletters',{'year':'1900','title':'Bad year','newsletter':(io.BytesIO(newsletter_pdf()),'news.pdf')},follow_redirects=True).data
     with app.app_context(): assert db().execute('SELECT count(*) FROM newsletters').fetchone()[0]==0
+
+
+def test_sender_preference_saved_editable_validated_and_exported():
+    c = app.test_client()
+    result = post(c, '/join', address(preferred_member='Mac'))
+    assert result.status_code == 302
+    token = result.location.rsplit('/', 1)[-1]
+    assert b'<b>Card from:</b> Mac' in c.get(result.location).data
+    assert b'value="Mac" selected' in c.get('/manage/' + token).data
+    assert post(c, '/manage/' + token, address(preferred_member='Muffy')).status_code == 302
+    assert b'value="Muffy" selected' in c.get('/manage/' + token).data
+    assert post(c, '/manage/' + token, address(preferred_member='Unknown')).status_code == 400
+    assert b'value="Muffy" selected' in c.get('/manage/' + token).data
+    assert post(c, '/join', address(preferred_member='Unknown')).status_code == 400
+    staff = app.test_client()
+    admin(staff)
+    assert b'<td>Muffy</td>' in staff.get('/admin').data
+    import csv
+    rows = list(csv.DictReader(io.StringIO(staff.get('/admin/export').data.decode('utf-8-sig'))))
+    assert len(rows) == 1 and rows[0]['preferred_member'] == 'Muffy'
+    assert post(c, '/manage/' + token, address(preferred_member='')).status_code == 302
+    with app.app_context():
+        assert db().execute('SELECT preferred_member FROM recipients').fetchone()[0] == ''

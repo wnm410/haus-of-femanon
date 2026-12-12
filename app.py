@@ -29,6 +29,7 @@ DATA = Path(os.environ.get('DATA_DIR', 'data'))
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / 'uploads').mkdir(exist_ok=True)
 (DATA / 'newsletters').mkdir(exist_ok=True)
+HAUS_MEMBERS = ('Jesse', 'Detroit', 'Mr. He', 'Mac', 'Magdalena', 'Muffy')
 PDF_LOCK = threading.Lock()
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
@@ -58,6 +59,10 @@ with app.app_context():
     CREATE TABLE IF NOT EXISTS newsletters (id INTEGER PRIMARY KEY, year INTEGER UNIQUE NOT NULL, title TEXT NOT NULL, pdf TEXT NOT NULL, pages TEXT NOT NULL, created_by INTEGER REFERENCES admins(id), created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset INTEGER NOT NULL);
     ''')
+    # Preserve existing mailing details when adding the optional sender preference.
+    db().execute('BEGIN IMMEDIATE')
+    if 'preferred_member' not in {row['name'] for row in db().execute('PRAGMA table_info(recipients)')}:
+        db().execute("ALTER TABLE recipients ADD COLUMN preferred_member TEXT NOT NULL DEFAULT ''")
     for key, value in {'name':'haus of femanon','year':str(datetime.now(timezone.utc).year),'open':'1','deadline':''}.items():
         db().execute('INSERT OR IGNORE INTO settings VALUES (?,?)',(key,value))
     db().commit()
@@ -108,7 +113,7 @@ def headers(response):
 
 @app.context_processor
 def context():
-    return {'site':settings(),'csrf':session.get('csrf'), 'admin':db().execute('SELECT id,name,email FROM admins WHERE id=?',(session.get('admin_id'),)).fetchone()}
+    return {'haus_members':HAUS_MEMBERS, 'site':settings(),'csrf':session.get('csrf'), 'admin':db().execute('SELECT id,name,email FROM admins WHERE id=?',(session.get('admin_id'),)).fetchone()}
 
 
 def require_admin(fn):
@@ -133,6 +138,9 @@ def address_fields():
         raise ValueError('Please check your email and keep each field under 200 characters.')
     fields['email'] = fields['email'].lower()
     fields['future'] = int(request.form.get('future')=='yes')
+    fields['preferred_member'] = request.form.get('preferred_member','').strip()
+    if fields['preferred_member'] and fields['preferred_member'] not in HAUS_MEMBERS:
+        raise ValueError('Please choose a Haus member from the list, or select no preference.')
     return fields
 
 
@@ -158,7 +166,7 @@ def join():
     except ValueError as e:
         return render_template('address.html', title='One little thing…', error=str(e), values=request.form, mode='join'),400
     token = secrets.token_urlsafe(32)
-    db().execute('INSERT INTO recipients (name,email,line1,line2,city,region,postal,country,future,year,token_hash,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',(*fields.values(),int(settings()['year']),digest(token),datetime.now(timezone.utc).isoformat()))
+    db().execute('INSERT INTO recipients (name,email,line1,line2,city,region,postal,country,future,preferred_member,year,token_hash,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',(*fields.values(),int(settings()['year']),digest(token),datetime.now(timezone.utc).isoformat()))
     db().commit()
     return redirect(url_for('joined',token=token))
 
@@ -186,7 +194,7 @@ def manage(token):
         except ValueError as e:
             return render_template('address.html',title='Your spot on the list',values=request.form,error=str(e),mode='manage',token=token),400
         year=int(settings()['year']) if collection_open() else person['year']
-        db().execute('UPDATE recipients SET name=?,email=?,line1=?,line2=?,city=?,region=?,postal=?,country=?,future=?,year=?,updated=? WHERE id=?',(*fields.values(),year,datetime.now(timezone.utc).isoformat(),person['id']))
+        db().execute('UPDATE recipients SET name=?,email=?,line1=?,line2=?,city=?,region=?,postal=?,country=?,future=?,preferred_member=?,year=?,updated=? WHERE id=?',(*fields.values(),year,datetime.now(timezone.utc).isoformat(),person['id']))
         db().commit()
         flash('Your mailing details are saved. Thanks for keeping us in the loop!')
         return redirect(url_for('manage',token=token))
@@ -452,7 +460,7 @@ def export():
     rows=db().execute('SELECT * FROM recipients WHERE year=? OR future=1 ORDER BY name',(year,)).fetchall()
     out=io.StringIO()
     writer=csv.writer(out)
-    fields=['name','email','line1','line2','city','region','postal','country','year','future','updated']
+    fields=['name','email','line1','line2','city','region','postal','country','preferred_member','year','future','updated']
     writer.writerow(fields)
     for row in rows:
         writer.writerow([("'"+str(row[k])) if str(row[k]).lstrip().startswith(('=','+','-','@')) else row[k] for k in fields])

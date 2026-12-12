@@ -7,6 +7,7 @@
 <label>State / province <input name="region" autocomplete="address-level1" maxlength="200" value="{{ values.region or '' }}"></label>
 <label>ZIP / postal code <input name="postal" autocomplete="postal-code" maxlength="200" value="{{ values.postal or '' }}"></label>
 <label>Country <input name="country" autocomplete="country-name" maxlength="200" value="{{ values.country or 'United States' }}" required></label>
+<label class="wide">Who would you like your card from? <span class="optional">optional</span><select name="preferred_member"><option value="">No preference</option>{% for member in haus_members %}<option value="{{ member }}" {% if values.preferred_member == member %}selected{% endif %}>{{ member }}</option>{% endfor %}</select></label>
 </div>
 <label class="check"><input type="checkbox" name="future" value="yes" {% if values.future in [1,'yes'] %}checked{% endif %}><span>Keep me on the list for future Christmases.<small>No need to sign up again each year. You can update or remove your address anytime using your private link.</small></span></label>
 <div class="honeypot" aria-hidden="true"><label>Leave this blank<input name="website" tabindex="-1" autocomplete="off"></label></div>
