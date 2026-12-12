@@ -250,3 +250,25 @@ def test_bulk_future_enrollment_only_changes_imported_recipients():
         assert imported['future']==1 and imported['on_hold']==1
         assert db().execute('SELECT future FROM recipients WHERE import_key IS NULL').fetchone()[0]==0
     assert b'0 imported recipients' in post(c,'/admin/import/include-future',follow_redirects=True).data
+
+
+def test_label_design_preview_and_download_styles():
+    c=app.test_client(); admin(c)
+    public=app.test_client(); post(public,'/join',address())
+    assert public.get('/admin/labels/preview').status_code==302
+    default=c.get('/admin/labels/preview')
+    assert default.status_code==200 and default.mimetype=='image/png'
+    assert Image.open(io.BytesIO(default.data)).size==(567,216)
+    styled=c.get('/admin/labels/preview?layout=5163&font=serif&color=green&border=double')
+    assert styled.status_code==200 and Image.open(io.BytesIO(styled.data)).size==(864,432)
+    assert default.data!=styled.data
+    for query in ['font=unknown','color=%23ffffff','border=bad','layout=bad']:
+        assert c.get('/admin/labels/preview?'+query).status_code==400
+    from mailing import LABEL_FONTS
+    for font in LABEL_FONTS:
+        response=post(c,'/admin/labels',dict(layout='5160',start='1',font=font,color='red',border='dotted'))
+        assert response.status_code==200 and response.mimetype=='application/pdf'
+        doc=__import__('pypdfium2').PdfDocument(response.data)
+        assert 'Test Household' in doc[0].get_textpage().get_text_range()
+        doc.close()
+    assert post(c,'/admin/labels',dict(layout='5160',start='1',font='invalid')).status_code==400

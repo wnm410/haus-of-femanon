@@ -17,6 +17,14 @@ import reportlab
 from pathlib import Path
 registerFont(TTFont('LabelSans', str(Path(reportlab.__file__).parent / 'fonts' / 'Vera.ttf')))
 from reportlab.lib.utils import simpleSplit
+from reportlab.lib.colors import HexColor
+import pypdfium2 as pdfium
+registerFont(TTFont('LabelBold', str(Path(reportlab.__file__).parent / 'fonts' / 'VeraBd.ttf')))
+
+LABEL_FONTS = {'sans': ('Clean sans', 'LabelSans'), 'serif': ('Classic serif', 'Times-Roman'), 'italic': ('Elegant italic', 'Times-Italic'), 'bold': ('Bold sans', 'LabelBold'), 'typewriter': ('Typewriter', 'Courier')}
+LABEL_COLORS = {'black': ('Black', '#111111'), 'green': ('Evergreen', '#18543b'), 'red': ('Cranberry', '#922c3a'), 'navy': ('Navy', '#193b66')}
+LABEL_BORDERS = {'none': 'No border', 'line': 'Fine line', 'double': 'Double frame', 'dotted': 'Dotted'}
+PREVIEW_PERSON = dict(id='preview', name='Alex & Jordan Example', line1='123 Holly Lane', line2='Apartment 4', city='Brooklyn', region='NY', postal='11201', country='United States')
 
 FIELDS = ['name','email','line1','line2','city','region','postal','country','preferred_member','connection','notes']
 LABELS = {
@@ -64,29 +72,52 @@ def label_lines(person):
     return [line for line in lines if line]
 
 
-def label_pdf(people, layout, start=0):
+def label_style(source):
+    values={key:source.get(key,default) for key,default in [('font','sans'),('color','black'),('border','none')]}
+    if values['font'] not in LABEL_FONTS or values['color'] not in LABEL_COLORS or values['border'] not in LABEL_BORDERS:
+        raise ValueError('Choose a font, color, and border from the available options.')
+    return values
+
+
+def draw_label(c, person, layout, x, top, font='sans', color='black', border='none'):
+    style=label_style(dict(font=font,color=color,border=border))
+    face=LABEL_FONTS[style['font']][1]; ink=HexColor(LABEL_COLORS[style['color']][1])
+    width,height=layout['width']-18,layout['height']-14
+    for size in [10,9.5,9,8.5,8,7.5,7]:
+        lines=[]
+        for value in label_lines(person): lines.extend(simpleSplit(value,face,size,width))
+        if len(lines)*size*1.12<=height and all(stringWidth(line,face,size)<=width for line in lines): break
+    else:
+        raise ValueError(f'Address #{person["id"]} is too long for this label size. Edit it or choose a larger label.')
+    c.saveState(); c.setFillColor(ink); c.setStrokeColor(ink); c.setLineWidth(.5)
+    if border!='none':
+        if border=='dotted': c.setDash(1,2)
+        c.rect(x+3,top-layout['height']+3,layout['width']-6,layout['height']-6,stroke=1,fill=0)
+        if border=='double': c.rect(x+5,top-layout['height']+5,layout['width']-10,layout['height']-10,stroke=1,fill=0)
+    c.setFont(face,size)
+    for n,line in enumerate(lines): c.drawString(x+9,top-7-size-n*size*1.12,line)
+    c.restoreState()
+
+
+def label_pdf(people, layout, start=0, font='sans', color='black', border='none'):
+    label_style(dict(font=font,color=color,border=border))
     out=io.BytesIO(); c=canvas.Canvas(out,pagesize=(612,792)); c.setTitle('Haus of Femanon address labels')
     count=layout['cols']*layout['rows']
     for index,person in enumerate(people,start):
         slot=index%count
         if index>start and slot==0: c.showPage()
         col,row=slot%layout['cols'],slot//layout['cols']
-        x=layout['left']+col*(layout['width']+layout['gap'])+9
-        top=792-layout['top']-row*layout['height']-7
-        width,height=layout['width']-18,layout['height']-14
-        for size in [10,9.5,9,8.5,8,7.5,7]:
-            lines=[]
-            for value in label_lines(person):
-                lines.extend(simpleSplit(value,'LabelSans',size,width))
-            if len(lines)*size*1.12<=height and all(stringWidth(line,'LabelSans',size)<=width for line in lines): break
-        else:
-            raise ValueError(f'Address #{person["id"]} is too long for this label size. Edit it or choose a larger label.')
-        c.setFont('LabelSans',size)
-        for n,line in enumerate(lines): c.drawString(x,top-size-n*size*1.12,line)
+        draw_label(c,person,layout,layout['left']+col*(layout['width']+layout['gap']),792-layout['top']-row*layout['height'],font,color,border)
     c.save(); out.seek(0); return out
 
 
-def register_mailing(app, db, require_admin, settings, digest, members):
+def preview_pdf(layout, **style):
+    out=io.BytesIO(); c=canvas.Canvas(out,pagesize=(layout['width'],layout['height']))
+    draw_label(c,PREVIEW_PERSON,layout,0,layout['height'],**style)
+    c.save(); out.seek(0); return out
+
+
+def register_mailing(app, db, require_admin, settings, digest, members, pdf_lock):
     with app.app_context():
         db().execute('BEGIN IMMEDIATE')
         columns={r['name'] for r in db().execute('PRAGMA table_info(recipients)')}
@@ -227,12 +258,33 @@ def register_mailing(app, db, require_admin, settings, digest, members):
         candidates=[p for p in people if (scope=='all' or p['year']==year or p['future']) and (not member or p['preferred_member']==member)]
         eligible=[p for p in candidates if not missing(p) and not p['on_hold'] and p['id'] not in flagged]
         error=None; start=0
+        try: style=label_style(source)
+        except ValueError: abort(400)
         if request.method=='POST':
             try:
                 start=int(source.get('start','1'))-1
                 if not 0<=start<LABELS[layout_id]['cols']*LABELS[layout_id]['rows']: raise ValueError('Starting position must be on the first sheet.')
                 if not eligible: raise ValueError('No printable addresses match. Review missing addresses, holds, and possible duplicates.')
-                pdf=label_pdf(eligible,LABELS[layout_id],start)
+                pdf=label_pdf(eligible,LABELS[layout_id],start,**style)
                 return send_file(pdf,mimetype='application/pdf',as_attachment=True,download_name=f'haus-address-labels-{layout_id}.pdf')
             except ValueError as e: error=str(e)
-        return render_template('labels.html',layouts=LABELS,layout_id=layout_id,member=member,scope=scope,start=start+1,eligible=len(eligible),excluded=len(candidates)-len(eligible),error=error),400 if error else 200
+        return render_template('labels.html',fonts=LABEL_FONTS,colors=LABEL_COLORS,borders=LABEL_BORDERS,style=style,layouts=LABELS,layout_id=layout_id,member=member,scope=scope,start=start+1,eligible=len(eligible),excluded=len(candidates)-len(eligible),error=error),400 if error else 200
+
+    @app.get('/admin/labels/preview')
+    @require_admin
+    def label_preview():
+        layout=LABELS.get(request.args.get('layout','5160'))
+        if not layout: abort(400)
+        try: style=label_style(request.args)
+        except ValueError: abort(400)
+        raw=preview_pdf(layout,**style).getvalue()
+        with pdf_lock:
+            doc=pdfium.PdfDocument(raw)
+            try:
+                page=doc[0]; bitmap=page.render(scale=3)
+                try:
+                    out=io.BytesIO(); bitmap.to_pil().save(out,format='PNG')
+                finally: bitmap.close(); page.close()
+            finally: doc.close()
+        out.seek(0)
+        return send_file(out,mimetype='image/png')

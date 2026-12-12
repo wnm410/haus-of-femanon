@@ -334,3 +334,21 @@ if (musicToggle) {
   showState(false);
   if (readPreference('haus-music') !== 'off') startMusic();
 }
+
+// Render previews with the same drawing code as the printable PDF.
+const labelDesign = document.getElementById('label-design');
+if (labelDesign) {
+  const preview = document.getElementById('label-preview-image');
+  const status = document.getElementById('label-preview-status');
+  const fields = ['layout', 'font', 'color', 'border'];
+  const refreshPreview = () => {
+    const params = new URLSearchParams(fields.map(name => [name, labelDesign.elements[name].value]));
+    const capacity = { '5160': 30, '5161': 20, '5163': 10 }[labelDesign.elements.layout.value];
+    labelDesign.elements.start.max = capacity;
+    status.textContent = 'Updating preview…';
+    preview.src = '/admin/labels/preview?' + params.toString();
+  };
+  fields.forEach(name => labelDesign.elements[name].addEventListener('change', refreshPreview));
+  preview.addEventListener('load', () => { status.textContent = 'Preview ready. Borders use the selected text color.'; });
+  preview.addEventListener('error', () => { status.textContent = 'Preview could not load. Refresh the page to try again.'; });
+}

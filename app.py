@@ -516,7 +516,7 @@ def error_page(error):
 
 
 from mailing import register_mailing
-register_mailing(app, db, require_admin, settings, digest, HAUS_MEMBERS)
+register_mailing(app, db, require_admin, settings, digest, HAUS_MEMBERS, PDF_LOCK)
 
 
 if __name__=='__main__':
