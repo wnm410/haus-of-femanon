@@ -4,3 +4,20 @@
 .song-help{font-size:11px;margin:0;padding:7px 12px}
 
 .newsletter-cover{display:block;background:#f4f4f4;border:1px solid #ccc;text-align:center}.newsletter-cover img{display:block;width:100%;height:250px;object-fit:contain;background:#eee}.newsletter-cover span{display:block;padding:8px;font-size:12px;background:#e5edf8}.newsletter-reader{padding:24px 20px}.newsletter-reader h1{font-size:19px;background:#fc9;color:#b50;padding:8px 10px;margin:0}.newsletter-page{margin:20px 0;border:1px solid #b1d0f0;background:white}.newsletter-page img{display:block;width:100%;height:auto}.newsletter-page details{padding:10px;background:#eef4fb}.newsletter-page summary{cursor:pointer;color:#039}.newsletter-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.6;margin-top:12px}.newsletter-card>p{font-size:12px;margin-top:8px}@media(max-width:600px){.newsletter-reader{padding:18px 8px}}
+
+/* Card portraits in the friend space and a prominent mailing-list invitation. */
+.profile-sidebar>.music-player{grid-column:1/-1}
+.card-friends{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}
+.card-friend{display:block;min-width:0;width:100%;padding:0;border:0;background:transparent;text-align:center;color:var(--link)}
+.card-friend img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#edf2fa;border:1px solid #6699cc;padding:4px}
+.card-friend>span{display:block;font-size:11px;margin-top:5px}
+.card-friend:hover img{border-color:#003399;box-shadow:0 0 0 1px #003399}
+.card-friend:hover>span{text-decoration:underline}
+#list.address-feature{border:3px double #a52a2a;background:#fffcf2;box-shadow:4px 4px 0 #f0d7b5}
+#list.address-feature>h2{background:#a52a2a;color:#fff;font-size:18px;padding:10px 14px}
+#list.address-feature>.box-content{padding:18px 16px}
+#list .list-intro{font-size:15px;line-height:1.5}
+#list .list-intro b{display:inline-block;font-size:20px;margin-bottom:4px}
+#list .button.full{min-height:46px;font-size:15px;background:#a52a2a;color:white;border-color:#d98779}
+#list .button.full:hover{background:#852020}
+@media(max-width:380px){#list.address-feature>.box-content{padding:14px 10px}#list .list-intro b{font-size:18px}}
