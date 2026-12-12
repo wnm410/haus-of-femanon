@@ -10,7 +10,7 @@ import pytest
 def clean():
     app.config['TESTING']=True
     with app.app_context():
-        for table in ['newsletters','cards','admins','invites','recipients','limits']: db().execute(f'DELETE FROM {table}')
+        for table in ['import_batches','duplicate_reviews','newsletters','cards','admins','invites','recipients','limits']: db().execute(f'DELETE FROM {table}')
         for key,value in {'open':'1','year':'2026','deadline':''}.items(): db().execute('UPDATE settings SET value=? WHERE key=?',(value,key))
         db().commit()
 
@@ -82,7 +82,7 @@ def test_season_consent_export_and_validation():
     assert b'Envelopes sealed.' in public.get('/').data
     post(public,'/join',address())
     with app.app_context(): assert db().execute('SELECT count(*) FROM recipients').fetchone()[0]==2
-    for tab in ['addresses','cards','team','season']: assert c.get('/admin?tab='+tab).status_code==200
+    for tab in ['addresses','cards','team','season']: assert c.get('/admin?tab='+tab,follow_redirects=True).status_code==200
 
 def test_rate_limit_and_csv_safety():
     c=app.test_client()
@@ -148,10 +148,88 @@ def test_sender_preference_saved_editable_validated_and_exported():
     assert post(c, '/join', address(preferred_member='Unknown')).status_code == 400
     staff = app.test_client()
     admin(staff)
-    assert b'<td>Muffy</td>' in staff.get('/admin').data
+    assert b'<td>Muffy</td>' in staff.get('/admin',follow_redirects=True).data
     import csv
     rows = list(csv.DictReader(io.StringIO(staff.get('/admin/export').data.decode('utf-8-sig'))))
     assert len(rows) == 1 and rows[0]['preferred_member'] == 'Muffy'
     assert post(c, '/manage/' + token, address(preferred_member='')).status_code == 302
     with app.app_context():
         assert db().execute('SELECT preferred_member FROM recipients').fetchone()[0] == ''
+
+
+def csv_upload(rows):
+    import csv
+    from mailing import FIELDS
+    out=io.StringIO(); w=csv.DictWriter(out,fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
+    return io.BytesIO(out.getvalue().encode('utf-8-sig')),'addresses.csv'
+
+
+def test_admin_import_preview_confirm_repeat_and_privacy():
+    c=app.test_client(); admin(c)
+    rows=[dict(name='Imported Person',line1='123 Example Rd',city='Example',region='IL',postal='01234',country='United States',preferred_member='Mac'),dict(name='EXTRA 1'),dict(name='Missing Address')]
+    preview=post(c,'/admin/import',{'csv':csv_upload(rows)})
+    assert preview.status_code==302
+    with app.app_context(): assert db().execute('SELECT count(*) FROM recipients').fetchone()[0]==0
+    assert b'1 EXTRA rows skipped' in c.get(preview.location).data
+    assert b'1 incomplete addresses' in c.get(preview.location).data
+    assert post(c,preview.location+'/confirm').status_code==302
+    assert post(c,preview.location+'/confirm').status_code==404
+    again=post(c,'/admin/import',{'csv':csv_upload(rows)})
+    assert post(c,again.location+'/confirm').status_code==302
+    with app.app_context():
+        people=db().execute('SELECT * FROM recipients ORDER BY id').fetchall()
+        assert len(people)==2 and people[0]['postal']=='01234' and people[0]['email']=='' and people[0]['future']==0
+    public=app.test_client()
+    for path in ['/admin/addresses','/admin/duplicates','/admin/import','/admin/labels','/admin/addresses/1/edit']:
+        assert public.get(path).status_code==302
+    assert post(public,'/admin/import',{'csv':csv_upload(rows)}).status_code==302
+    assert b'Imported Person' not in public.get('/').data
+    assert post(public,'/join',address()).status_code==302
+
+
+def test_admin_edit_missing_email_old_year_and_hold():
+    c=app.test_client(); admin(c); public=app.test_client(); post(public,'/join',address())
+    with app.app_context(): person=dict(db().execute('SELECT * FROM recipients').fetchone())
+    payload={**person,'name':'Updated Person','email':'','year':'2021','on_hold':'yes','notes':'Private admin note','connection':'Original connection'}
+    assert post(c,f'/admin/addresses/{person["id"]}/edit',payload).status_code==302
+    assert b'Updated Person' in c.get('/admin/addresses').data
+    assert b'Updated Person' not in c.get('/admin/addresses?scope=current').data
+    with app.app_context():
+        saved=db().execute('SELECT * FROM recipients').fetchone()
+        assert saved['on_hold']==1 and saved['token_hash']==person['token_hash'] and saved['email']==''
+    assert b'Private admin note' not in public.get('/').data
+
+
+def test_duplicate_review_is_private_and_holding_old_entry_frees_new_one():
+    from mailing import possible_duplicates
+    public=app.test_client(); post(public,'/join',address()); post(public,'/join',{**address(), 'name':'Test Househol', 'line1':'456 New St'})
+    c=app.test_client(); admin(c)
+    with app.app_context(): people=[dict(r) for r in db().execute('SELECT * FROM recipients')]
+    pairs=possible_duplicates(people); assert len(pairs)==1
+    assert b'Possible duplicates' in c.get('/admin/duplicates').data
+    assert b'0 printable addresses' in c.get('/admin/labels').data
+    assert b'456 New St' not in public.get('/').data
+    assert post(c,'/admin/duplicates/review',{'pair_key':pairs[0]['key']}).status_code==302
+    assert b'2 printable addresses' in c.get('/admin/labels').data
+    with app.app_context(): db().execute("UPDATE recipients SET line1='789 Changed St' WHERE id=?",(people[0]['id'],)); db().commit()
+    assert b'0 printable addresses' in c.get('/admin/labels').data
+    with app.app_context(): db().execute('UPDATE recipients SET on_hold=1 WHERE id=?',(people[0]['id'],)); db().commit()
+    assert b'1 printable addresses' in c.get('/admin/labels').data
+
+
+def test_label_pdf_pagination_offsets_and_protection():
+    from mailing import label_pdf, LABELS
+    import pypdfium2
+    people=[dict(id=i,name=f'Recipient {i}',line1='123 Example Street',line2='Apartment 10',city='Example City',region='IL',postal='01234',country='United States') for i in range(31)]
+    for key,layout in LABELS.items():
+        raw=label_pdf(people,layout,start=1).getvalue(); doc=pypdfium2.PdfDocument(raw)
+        capacity=layout['cols']*layout['rows']
+        assert len(doc)==(len(people)+1+capacity-1)//capacity
+        assert doc[0].get_size()==(612,792)
+        text='\n'.join(page.get_textpage().get_text_range() for page in doc)
+        assert 'Recipient 0' in text and 'Recipient 30' in text and '01234' in text
+        doc.close()
+    c=app.test_client(); admin(c)
+    assert post(c,'/admin/labels',{'layout':'5160','start':'31'}).status_code==400
+    assert post(c,'/admin/labels',{'layout':'invalid','start':'1'}).status_code==400
+    assert post(app.test_client(),'/admin/labels',{'layout':'5160','start':'1'}).status_code==302

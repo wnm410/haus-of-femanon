@@ -270,6 +270,8 @@ def setup(token):
 @app.get('/admin')
 @require_admin
 def dashboard():
+    if request.args.get('tab','addresses')=='addresses':
+        return redirect(url_for('addresses'))
     year=int(settings()['year'])
     people=db().execute('SELECT * FROM recipients WHERE year=? OR future=1 ORDER BY updated DESC',(year,)).fetchall()
     return render_template('admin.html',people=people,newsletters=db().execute('SELECT * FROM newsletters ORDER BY year DESC').fetchall(),cards=db().execute('SELECT * FROM cards ORDER BY year DESC').fetchall(),members=db().execute('SELECT id,name,email FROM admins').fetchall(),total=db().execute('SELECT count(*) FROM recipients').fetchone()[0],tab=request.args.get('tab','addresses'))
@@ -457,10 +459,10 @@ def delete_person(person_id):
 @require_admin
 def export():
     year=int(settings()['year'])
-    rows=db().execute('SELECT * FROM recipients WHERE year=? OR future=1 ORDER BY name',(year,)).fetchall()
+    rows=(db().execute('SELECT * FROM recipients ORDER BY name').fetchall() if request.args.get('scope')=='all' else db().execute('SELECT * FROM recipients WHERE year=? OR future=1 ORDER BY name',(year,)).fetchall())
     out=io.StringIO()
     writer=csv.writer(out)
-    fields=['name','email','line1','line2','city','region','postal','country','preferred_member','year','future','updated']
+    fields=['name','email','line1','line2','city','region','postal','country','preferred_member','connection','notes','on_hold','year','future','updated']
     writer.writerow(fields)
     for row in rows:
         writer.writerow([("'"+str(row[k])) if str(row[k]).lstrip().startswith(('=','+','-','@')) else row[k] for k in fields])
@@ -511,6 +513,10 @@ def robots():
 def error_page(error):
     messages={404:'This page may have moved, or this private link is no longer valid.',413:'That upload is a little too big. Please keep each upload under 24 MB.'}
     return render_template('error.html',code=error.code,message=messages.get(error.code,error.description)),error.code
+
+
+from mailing import register_mailing
+register_mailing(app, db, require_admin, settings, digest, HAUS_MEMBERS)
 
 
 if __name__=='__main__':

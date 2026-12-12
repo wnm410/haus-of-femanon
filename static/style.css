@@ -21,3 +21,4 @@
 #list .button.full{min-height:46px;font-size:15px;background:#a52a2a;color:white;border-color:#d98779}
 #list .button.full:hover{background:#852020}
 @media(max-width:380px){#list.address-feature>.box-content{padding:14px 10px}#list .list-intro b{font-size:18px}}
+.mailing-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:15px}.mailing-filters label{flex:1;min-width:140px}.mailing-filters .button{margin-bottom:12px}.review-badge{display:block;background:#fff1cf;color:#794000;font-size:11px;padding:3px 5px;margin:3px 0}.duplicate-pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:15px}.duplicate-pair>div{border:1px solid #b1d0f0;padding:12px;overflow-wrap:anywhere}.admin-page code{overflow-wrap:anywhere}.admin-page select{margin-top:4px}@media(max-width:600px){.duplicate-pair{grid-template-columns:1fr}}
