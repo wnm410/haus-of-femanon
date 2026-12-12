@@ -272,3 +272,21 @@ def test_label_design_preview_and_download_styles():
         assert 'Test Household' in doc[0].get_textpage().get_text_range()
         doc.close()
     assert post(c,'/admin/labels',dict(layout='5160',start='1',font='invalid')).status_code==400
+
+
+def test_label_alignment_uses_same_positioning_for_preview_and_pdf():
+    from mailing import LABELS, PREVIEW_PERSON, preview_pdf, label_pdf
+    import pypdfium2 as pdfium
+    positions={}
+    for alignment in ['left','center','right']:
+        preview=pdfium.PdfDocument(preview_pdf(LABELS['5160'],alignment=alignment).getvalue())
+        sheet=pdfium.PdfDocument(label_pdf([PREVIEW_PERSON],LABELS['5160'],alignment=alignment).getvalue())
+        text=preview[0].get_textpage(); sheet_text=sheet[0].get_textpage()
+        positions[alignment]=text.get_charbox(0)[0]
+        assert abs(sheet_text.get_charbox(0)[0]-positions[alignment]-LABELS['5160']['left'])<.01
+        preview.close(); sheet.close()
+    assert positions['left']<positions['center']<positions['right']
+    c=app.test_client(); admin(c)
+    for alignment in ['left','center','right']:
+        assert c.get('/admin/labels/preview?alignment='+alignment).status_code==200
+    assert c.get('/admin/labels/preview?alignment=invalid').status_code==400

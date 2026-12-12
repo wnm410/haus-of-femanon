@@ -340,7 +340,7 @@ const labelDesign = document.getElementById('label-design');
 if (labelDesign) {
   const preview = document.getElementById('label-preview-image');
   const status = document.getElementById('label-preview-status');
-  const fields = ['layout', 'font', 'color', 'border'];
+  const fields = ['layout', 'font', 'color', 'border', 'alignment'];
   const refreshPreview = () => {
     const params = new URLSearchParams(fields.map(name => [name, labelDesign.elements[name].value]));
     const capacity = { '5160': 30, '5161': 20, '5163': 10 }[labelDesign.elements.layout.value];

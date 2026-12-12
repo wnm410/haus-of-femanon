@@ -23,6 +23,7 @@ registerFont(TTFont('LabelBold', str(Path(reportlab.__file__).parent / 'fonts' /
 
 LABEL_FONTS = {'sans': ('Clean sans', 'LabelSans'), 'serif': ('Classic serif', 'Times-Roman'), 'italic': ('Elegant italic', 'Times-Italic'), 'bold': ('Bold sans', 'LabelBold'), 'typewriter': ('Typewriter', 'Courier')}
 LABEL_COLORS = {'black': ('Black', '#111111'), 'green': ('Evergreen', '#18543b'), 'red': ('Cranberry', '#922c3a'), 'navy': ('Navy', '#193b66')}
+LABEL_ALIGNMENTS = {'left': 'Left', 'center': 'Center', 'right': 'Right'}
 LABEL_BORDERS = {'none': 'No border', 'line': 'Fine line', 'double': 'Double frame', 'dotted': 'Dotted'}
 PREVIEW_PERSON = dict(id='preview', name='Alex & Jordan Example', line1='123 Holly Lane', line2='Apartment 4', city='Brooklyn', region='NY', postal='11201', country='United States')
 
@@ -73,14 +74,14 @@ def label_lines(person):
 
 
 def label_style(source):
-    values={key:source.get(key,default) for key,default in [('font','sans'),('color','black'),('border','none')]}
-    if values['font'] not in LABEL_FONTS or values['color'] not in LABEL_COLORS or values['border'] not in LABEL_BORDERS:
-        raise ValueError('Choose a font, color, and border from the available options.')
+    values={key:source.get(key,default) for key,default in [('font','sans'),('color','black'),('border','none'),('alignment','left')]}
+    if values['font'] not in LABEL_FONTS or values['color'] not in LABEL_COLORS or values['border'] not in LABEL_BORDERS or values['alignment'] not in LABEL_ALIGNMENTS:
+        raise ValueError('Choose a font, color, border, and alignment from the available options.')
     return values
 
 
-def draw_label(c, person, layout, x, top, font='sans', color='black', border='none'):
-    style=label_style(dict(font=font,color=color,border=border))
+def draw_label(c, person, layout, x, top, font='sans', color='black', border='none', alignment='left'):
+    style=label_style(dict(font=font,color=color,border=border,alignment=alignment))
     face=LABEL_FONTS[style['font']][1]; ink=HexColor(LABEL_COLORS[style['color']][1])
     width,height=layout['width']-18,layout['height']-14
     for size in [10,9.5,9,8.5,8,7.5,7]:
@@ -95,19 +96,23 @@ def draw_label(c, person, layout, x, top, font='sans', color='black', border='no
         c.rect(x+3,top-layout['height']+3,layout['width']-6,layout['height']-6,stroke=1,fill=0)
         if border=='double': c.rect(x+5,top-layout['height']+5,layout['width']-10,layout['height']-10,stroke=1,fill=0)
     c.setFont(face,size)
-    for n,line in enumerate(lines): c.drawString(x+9,top-7-size-n*size*1.12,line)
+    for n,line in enumerate(lines):
+        y=top-7-size-n*size*1.12
+        if alignment=='center': c.drawCentredString(x+layout['width']/2,y,line)
+        elif alignment=='right': c.drawRightString(x+layout['width']-9,y,line)
+        else: c.drawString(x+9,y,line)
     c.restoreState()
 
 
-def label_pdf(people, layout, start=0, font='sans', color='black', border='none'):
-    label_style(dict(font=font,color=color,border=border))
+def label_pdf(people, layout, start=0, font='sans', color='black', border='none', alignment='left'):
+    label_style(dict(font=font,color=color,border=border,alignment=alignment))
     out=io.BytesIO(); c=canvas.Canvas(out,pagesize=(612,792)); c.setTitle('Haus of Femanon address labels')
     count=layout['cols']*layout['rows']
     for index,person in enumerate(people,start):
         slot=index%count
         if index>start and slot==0: c.showPage()
         col,row=slot%layout['cols'],slot//layout['cols']
-        draw_label(c,person,layout,layout['left']+col*(layout['width']+layout['gap']),792-layout['top']-row*layout['height'],font,color,border)
+        draw_label(c,person,layout,layout['left']+col*(layout['width']+layout['gap']),792-layout['top']-row*layout['height'],font,color,border,alignment)
     c.save(); out.seek(0); return out
 
 
@@ -268,7 +273,7 @@ def register_mailing(app, db, require_admin, settings, digest, members, pdf_lock
                 pdf=label_pdf(eligible,LABELS[layout_id],start,**style)
                 return send_file(pdf,mimetype='application/pdf',as_attachment=True,download_name=f'haus-address-labels-{layout_id}.pdf')
             except ValueError as e: error=str(e)
-        return render_template('labels.html',fonts=LABEL_FONTS,colors=LABEL_COLORS,borders=LABEL_BORDERS,style=style,layouts=LABELS,layout_id=layout_id,member=member,scope=scope,start=start+1,eligible=len(eligible),excluded=len(candidates)-len(eligible),error=error),400 if error else 200
+        return render_template('labels.html',fonts=LABEL_FONTS,colors=LABEL_COLORS,borders=LABEL_BORDERS,alignments=LABEL_ALIGNMENTS,style=style,layouts=LABELS,layout_id=layout_id,member=member,scope=scope,start=start+1,eligible=len(eligible),excluded=len(candidates)-len(eligible),error=error),400 if error else 200
 
     @app.get('/admin/labels/preview')
     @require_admin
