@@ -60,12 +60,17 @@ def parse_address_date(value):
 
 def display_address_date(value):
     date=parse_address_date(value)
+    if date and len(value)==10: return date.strftime('%b %d, %Y')
     return date.astimezone(ZoneInfo('America/Chicago')).strftime('%b %d, %Y at %I:%M:%S %p %Z') if date else 'Not recorded'
 
 
 def newer_record(a,b,key):
     left,right=parse_address_date(a.get(key)),parse_address_date(b.get(key))
-    if left is None or right is None or left==right: return None
+    if left is None or right is None: return None
+    if len(a.get(key))==10 or len(b.get(key))==10:
+        left=left.date() if len(a.get(key))==10 else left.astimezone(ZoneInfo('America/Chicago')).date()
+        right=right.date() if len(b.get(key))==10 else right.astimezone(ZoneInfo('America/Chicago')).date()
+    if left==right: return None
     return a['id'] if left>right else b['id']
 
 
@@ -142,6 +147,10 @@ def preview_pdf(layout, **style):
     c.save(); out.seek(0); return out
 
 
+def backfill_added_dates(connection):
+    connection.execute("UPDATE recipients SET added_at='2026-12-12' WHERE added_at IS NULL OR trim(added_at)=''")
+
+
 def register_mailing(app, db, require_admin, settings, digest, members, pdf_lock):
     app.add_template_filter(display_address_date,'address_date')
     with app.app_context():
@@ -149,6 +158,7 @@ def register_mailing(app, db, require_admin, settings, digest, members, pdf_lock
         columns={r['name'] for r in db().execute('PRAGMA table_info(recipients)')}
         for name,definition in [('connection',"TEXT NOT NULL DEFAULT ''"),('notes',"TEXT NOT NULL DEFAULT ''"),('on_hold','INTEGER NOT NULL DEFAULT 0'),('import_key','TEXT'),('added_at','TEXT')]:
             if name not in columns: db().execute(f'ALTER TABLE recipients ADD COLUMN {name} {definition}')
+        backfill_added_dates(db())
         db().execute('CREATE UNIQUE INDEX IF NOT EXISTS recipients_import_key ON recipients(import_key)')
         db().execute('CREATE TABLE IF NOT EXISTS import_batches (id TEXT PRIMARY KEY, admin_id INTEGER NOT NULL, rows TEXT NOT NULL, skipped INTEGER NOT NULL, created INTEGER NOT NULL)')
         db().execute('CREATE TABLE IF NOT EXISTS duplicate_reviews (pair_key TEXT PRIMARY KEY, admin_id INTEGER NOT NULL, reviewed TEXT NOT NULL)')

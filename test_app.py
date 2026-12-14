@@ -324,3 +324,19 @@ def test_import_batch_shares_added_date_and_future_enrollment_keeps_it():
         assert dates[0] and dates[0]==dates[1]
     post(staff,'/admin/import/include-future')
     with app.app_context(): assert dates==[r[0] for r in db().execute('SELECT added_at FROM recipients')]
+
+
+def test_legacy_date_backfill_preserves_known_dates_and_date_precision():
+    from mailing import backfill_added_dates,display_address_date,newer_record
+    client=app.test_client(); post(client,'/join',address())
+    with app.app_context():
+        known=db().execute('SELECT added_at FROM recipients').fetchone()[0]
+        backfill_added_dates(db())
+        assert db().execute('SELECT added_at FROM recipients').fetchone()[0]==known
+        db().execute('UPDATE recipients SET added_at=NULL')
+        backfill_added_dates(db()); db().commit()
+        assert db().execute('SELECT added_at FROM recipients').fetchone()[0]=='2026-12-12'
+    assert display_address_date('2026-12-12')=='Dec 12, 2026'
+    old=dict(id=1,added_at='2026-12-12')
+    assert newer_record(old,dict(id=2,added_at='2026-12-12T18:00:00+00:00'),'added_at') is None
+    assert newer_record(old,dict(id=2,added_at='2026-12-13T18:00:00+00:00'),'added_at')==2
