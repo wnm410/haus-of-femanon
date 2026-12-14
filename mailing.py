@@ -8,6 +8,7 @@ import secrets
 import time
 import unicodedata
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from difflib import SequenceMatcher
 from flask import abort, flash, redirect, render_template, request, send_file, session, url_for
 from reportlab.pdfgen import canvas
@@ -49,6 +50,25 @@ def fingerprint(person):
     return hashlib.sha256(json.dumps([person[k] for k in ['name','email','line1','line2','city','region','postal','country']],ensure_ascii=False).encode()).hexdigest()
 
 
+def parse_address_date(value):
+    if not value: return None
+    try:
+        date=datetime.fromisoformat(value)
+        return date.replace(tzinfo=timezone.utc) if date.tzinfo is None else date
+    except (ValueError,TypeError): return None
+
+
+def display_address_date(value):
+    date=parse_address_date(value)
+    return date.astimezone(ZoneInfo('America/Chicago')).strftime('%b %d, %Y at %I:%M:%S %p %Z') if date else 'Not recorded'
+
+
+def newer_record(a,b,key):
+    left,right=parse_address_date(a.get(key)),parse_address_date(b.get(key))
+    if left is None or right is None or left==right: return None
+    return a['id'] if left>right else b['id']
+
+
 def possible_duplicates(people, dismissed=()):
     dismissed=set(dismissed); pairs=[]
     people=[p for p in people if not p.get('on_hold',0)]
@@ -62,7 +82,7 @@ def possible_duplicates(people, dismissed=()):
             key=hashlib.sha256('|'.join(sorted([str(a['id'])+fingerprint(a),str(b['id'])+fingerprint(b)])).encode()).hexdigest()
             if key not in dismissed:
                 reasons=[reason for yes,reason in [(same_email,'Same email'),(same_address,'Same mailing address'),(similar_name,'Similar name')] if yes]
-                pairs.append(dict(a=a,b=b,key=key,reasons=', '.join(reasons)))
+                pairs.append(dict(a=a,b=b,key=key,reasons=', '.join(reasons),newest_added=newer_record(a,b,'added_at'),newest_updated=newer_record(a,b,'updated')))
     return pairs
 
 
@@ -123,10 +143,11 @@ def preview_pdf(layout, **style):
 
 
 def register_mailing(app, db, require_admin, settings, digest, members, pdf_lock):
+    app.add_template_filter(display_address_date,'address_date')
     with app.app_context():
         db().execute('BEGIN IMMEDIATE')
         columns={r['name'] for r in db().execute('PRAGMA table_info(recipients)')}
-        for name,definition in [('connection',"TEXT NOT NULL DEFAULT ''"),('notes',"TEXT NOT NULL DEFAULT ''"),('on_hold','INTEGER NOT NULL DEFAULT 0'),('import_key','TEXT')]:
+        for name,definition in [('connection',"TEXT NOT NULL DEFAULT ''"),('notes',"TEXT NOT NULL DEFAULT ''"),('on_hold','INTEGER NOT NULL DEFAULT 0'),('import_key','TEXT'),('added_at','TEXT')]:
             if name not in columns: db().execute(f'ALTER TABLE recipients ADD COLUMN {name} {definition}')
         db().execute('CREATE UNIQUE INDEX IF NOT EXISTS recipients_import_key ON recipients(import_key)')
         db().execute('CREATE TABLE IF NOT EXISTS import_batches (id TEXT PRIMARY KEY, admin_id INTEGER NOT NULL, rows TEXT NOT NULL, skipped INTEGER NOT NULL, created INTEGER NOT NULL)')
@@ -245,9 +266,10 @@ def register_mailing(app, db, require_admin, settings, digest, members, pdf_lock
     @require_admin
     def confirm_import(batch_id):
         batch=get_batch(batch_id); count=0
+        added=datetime.now(timezone.utc).isoformat()
         for row in json.loads(batch['rows']):
-            keys=FIELDS+['import_key','future','year','token_hash','updated']
-            values=[row[k] for k in FIELDS]+[row['import_key'],0,int(settings()['year']),digest(secrets.token_urlsafe(32)),datetime.now(timezone.utc).isoformat()]
+            keys=FIELDS+['import_key','future','year','token_hash','updated','added_at']
+            values=[row[k] for k in FIELDS]+[row['import_key'],0,int(settings()['year']),digest(secrets.token_urlsafe(32)),added,added]
             count+=db().execute('INSERT OR IGNORE INTO recipients ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',values).rowcount
         db().execute('DELETE FROM import_batches WHERE id=?',(batch_id,)); db().commit()
         flash(f'Imported {count} addresses. Existing imported rows were skipped.'); return redirect(url_for('addresses'))

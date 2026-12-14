@@ -166,7 +166,8 @@ def join():
     except ValueError as e:
         return render_template('address.html', title='One little thing…', error=str(e), values=request.form, mode='join'),400
     token = secrets.token_urlsafe(32)
-    db().execute('INSERT INTO recipients (name,email,line1,line2,city,region,postal,country,future,preferred_member,year,token_hash,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',(*fields.values(),int(settings()['year']),digest(token),datetime.now(timezone.utc).isoformat()))
+    added=datetime.now(timezone.utc).isoformat()
+    db().execute('INSERT INTO recipients (name,email,line1,line2,city,region,postal,country,future,preferred_member,year,token_hash,updated,added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(*fields.values(),int(settings()['year']),digest(token),added,added))
     db().commit()
     return redirect(url_for('joined',token=token))
 
@@ -462,7 +463,7 @@ def export():
     rows=(db().execute('SELECT * FROM recipients ORDER BY name').fetchall() if request.args.get('scope')=='all' else db().execute('SELECT * FROM recipients WHERE year=? OR future=1 ORDER BY name',(year,)).fetchall())
     out=io.StringIO()
     writer=csv.writer(out)
-    fields=['name','email','line1','line2','city','region','postal','country','preferred_member','connection','notes','on_hold','year','future','updated']
+    fields=['name','email','line1','line2','city','region','postal','country','preferred_member','connection','notes','on_hold','year','future','added_at','updated']
     writer.writerow(fields)
     for row in rows:
         writer.writerow([("'"+str(row[k])) if str(row[k]).lstrip().startswith(('=','+','-','@')) else row[k] for k in fields])

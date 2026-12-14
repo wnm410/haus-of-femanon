@@ -290,3 +290,37 @@ def test_label_alignment_uses_same_positioning_for_preview_and_pdf():
     for alignment in ['left','center','right']:
         assert c.get('/admin/labels/preview?alignment='+alignment).status_code==200
     assert c.get('/admin/labels/preview?alignment=invalid').status_code==400
+
+
+def test_added_date_survives_edits_and_duplicate_dates_are_distinct():
+    from mailing import newer_record,display_address_date
+    public=app.test_client(); result=post(public,'/join',address())
+    token=result.location.rsplit('/',1)[-1]
+    with app.app_context():
+        original=dict(db().execute('SELECT * FROM recipients').fetchone())
+        assert original['added_at']==original['updated']
+    post(public,'/manage/'+token,{**address(),'city':'Updated City'})
+    staff=app.test_client(); admin(staff)
+    post(staff,f'/admin/addresses/{original["id"]}/edit',{**address(),'year':'2026','city':'Admin City'})
+    with app.app_context():
+        saved=dict(db().execute('SELECT * FROM recipients').fetchone())
+        assert saved['added_at']==original['added_at'] and saved['updated']!=original['updated']
+    a=dict(id=1,added_at='2026-12-12T12:00:00+00:00',updated='2026-12-14T12:00:00+00:00')
+    b=dict(id=2,added_at='2026-12-13T12:00:00+00:00',updated='2026-12-13T12:00:00+00:00')
+    assert newer_record(a,b,'added_at')==2 and newer_record(a,b,'updated')==1
+    assert newer_record(a,{**b,'added_at':None},'added_at') is None
+    assert newer_record(a,{**b,'added_at':a['added_at']},'added_at') is None
+    assert '06:00:00 AM CST' in display_address_date(a['added_at'])
+    with app.app_context(): db().execute('UPDATE recipients SET added_at=NULL'); db().commit()
+    assert b'Original submission date unavailable' in staff.get('/admin/addresses').data
+
+
+def test_import_batch_shares_added_date_and_future_enrollment_keeps_it():
+    staff=app.test_client(); admin(staff)
+    result=post(staff,'/admin/import',{'csv':csv_upload([dict(name='Imported A'),dict(name='Imported B')])})
+    post(staff,result.location+'/confirm')
+    with app.app_context():
+        dates=[r[0] for r in db().execute('SELECT added_at FROM recipients')]
+        assert dates[0] and dates[0]==dates[1]
+    post(staff,'/admin/import/include-future')
+    with app.app_context(): assert dates==[r[0] for r in db().execute('SELECT added_at FROM recipients')]

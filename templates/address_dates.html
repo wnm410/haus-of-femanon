@@ -1,0 +1,1 @@
+<div class="address-dates"><div><b>{{ 'Imported' if person.import_key else 'Added' }}:</b> {{ person.added_at|address_date }}{% if not person.added_at %}<small>Original submission date unavailable for this older entry.</small>{% endif %}</div><div><b>Last updated:</b> {{ person.updated|address_date }}</div></div>
