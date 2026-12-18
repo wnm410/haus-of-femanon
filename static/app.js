@@ -207,14 +207,20 @@ if (musicToggle) {
     musicPower.setAttribute('aria-pressed', String(playing));
     status.textContent = `${tracks[trackIndex].verses ? `Day ${verseIndex + 1} of 12` : 'Music box'} · ${trackIndex + 1} of ${tracks.length} · ${playing ? 'playing' : 'press play'}`;
   }
+  function setPlaybackSession(type) {
+    // Safari can treat explicitly requested music as media even in silent mode.
+    try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (_) {}
+  }
   function stopMusic() {
     const old = context;
     context = null;
     scheduled = false;
     if (old && old.state !== 'closed') old.close().catch(() => {});
+    setPlaybackSession('auto');
     showState(false);
   }
-  function startMusic() {
+  function startMusic(explicit = false) {
+    if (explicit) setPlaybackSession('playback');
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) {
       status.textContent = 'Music is unavailable in this browser';
@@ -317,7 +323,7 @@ if (musicToggle) {
       stopMusic();
     } else {
       savePreference('haus-music', 'on');
-      startMusic();
+      startMusic(true);
     }
   }
   nextButton.addEventListener('click', () => {
@@ -326,13 +332,14 @@ if (musicToggle) {
     trackIndex = (trackIndex + 1) % tracks.length;
     verseIndex = 0;
     showState(false);
-    if (wasPlaying) startMusic();
+    if (wasPlaying) startMusic(true);
   });
   musicToggle.addEventListener('click', toggleMusic);
   musicPower.addEventListener('click', toggleMusic);
   window.addEventListener('pagehide', stopMusic);
   showState(false);
-  if (readPreference('haus-music') !== 'off') startMusic();
+  // Touch devices start only on a tap, avoiding an inaudible autoplay/Stop state.
+  if (!navigator.maxTouchPoints && readPreference('haus-music') !== 'off') startMusic();
 }
 
 // Render previews with the same drawing code as the printable PDF.

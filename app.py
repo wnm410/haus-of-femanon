@@ -68,6 +68,12 @@ with app.app_context():
     db().commit()
 
 
+if production:
+    from archive_imports import import_2019
+    with app.app_context():
+        import_2019(db(), DATA)
+
+
 def settings():
     return dict(db().execute('SELECT key,value FROM settings').fetchall())
 
