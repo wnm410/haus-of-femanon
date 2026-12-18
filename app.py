@@ -210,7 +210,7 @@ def manage(token):
 
 @app.get('/media/<filename>')
 def media(filename):
-    if not re.fullmatch(r'[a-f0-9]{32}\.jpg',filename): abort(404)
+    if filename != 'christmas-2019-original.png' and not re.fullmatch(r'[a-f0-9]{32}\.jpg',filename): abort(404)
     return send_from_directory(DATA / 'uploads',filename,max_age=86400)
 
 
